@@ -5,6 +5,7 @@ let editor, bitmap, abort, aiReady = false;
 const say = (text) => ($("status").textContent = text);
 const ai = () => $("engine").value === "ai";
 const sync = () => {
+  $("pick").disabled = !editor || !!abort;
   $("open").disabled = !editor || !!abort;
   $("run").disabled = !bitmap || !!abort;
   $("ref").disabled = !bitmap;
@@ -20,7 +21,11 @@ function ready() {
   // Let files dropped or pasted over the editor reach the importer.
   win.addEventListener("dragover", (e) => e.preventDefault(), true);
   win.addEventListener("drop", (e) => { e.preventDefault(); e.stopPropagation(); load(e.dataTransfer.files[0]); }, true);
-  say("Import an image to trace it, or start drawing.");
+  new MutationObserver(() => { clearTimeout(timer); timer = setTimeout(palette, 250); })
+    .observe(editor.svgCanvas.getSvgRoot(), { subtree: true, childList: true, attributeFilter: ["fill", "stroke"] });
+  win.document.addEventListener("mouseup", () => setTimeout(eraseClicked, 50), true);
+  win.addEventListener("paste", (e) => e.clipboardData.files[0] && load(e.clipboardData.files[0]), true);
+  say("Import an image to begin.");
   sync();
 }
 addEventListener("message", (e) => e.origin === location.origin && e.data === "editor-ready" && ready());
@@ -28,6 +33,7 @@ ready();
 fetch("/api/status").then((r) => r.json()).then((s) => (aiReady = s.ready)).catch(() => {});
 
 function open(svg) {
+  $("empty").hidden = true;
   editor.loadSvgString(svg);
   editor.svgCanvas.undoMgr.resetUndoStack();
   editor.zoomChanged(window, "canvas"); // fit to window
@@ -66,7 +72,7 @@ async function traceLocal() {
   const k = Math.min(1, 1200 / Math.max(bitmap.width, bitmap.height));
   const c = canvasFor(Math.max(1, Math.round(bitmap.width * k)), Math.max(1, Math.round(bitmap.height * k)));
   return ImageTracer.imagedataToSVG(c.getContext("2d").getImageData(0, 0, c.width, c.height), {
-    numberofcolors: Number($("colors").value), colorsampling: 2, pathomit: 8, roundcoords: 2, ltres: 0.1, qtres: 1,
+    numberofcolors: Number($("colors").value), colorsampling: 2, pathomit: 8, roundcoords: 2, ltres: 0.5, qtres: 1,
   });
 }
 
@@ -146,3 +152,75 @@ $("png").onclick = () => {
   img.onerror = () => say("This SVG cannot be rendered.");
   img.src = src;
 };
+
+// ---- Colors: list, recolor and erase ----
+let timer;
+const probe = document.createElement("canvas").getContext("2d");
+function hex(value) {
+  if (!value || value === "none" || value.startsWith("url")) return null;
+  probe.fillStyle = "#010203";
+  probe.fillStyle = value;
+  return probe.fillStyle === "#010203" ? null : probe.fillStyle;
+}
+const shapes = () => [...editor.svgCanvas.getSvgContent().querySelectorAll("path,rect,circle,ellipse,polygon,polyline,line,text")];
+// A shape's color is its fill, or its stroke when it has no fill.
+const colorOf = (el) => hex(el.getAttribute("fill")) ?? hex(el.getAttribute("stroke"));
+const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+const near = (a, b) => a && Math.hypot(...rgb(a).map((v, i) => v - rgb(b)[i])) <= Number($("similar").value);
+const matching = (color) => shapes().filter((el) => near(colorOf(el), color));
+
+function erase(color) {
+  const found = matching(color);
+  if (!found.length) return;
+  const canvas = editor.svgCanvas;
+  canvas.clearSelection();
+  canvas.addToSelection(found);
+  canvas.deleteSelectedElements();
+  say(`Removed ${found.length} shape(s). Ctrl+Z restores them.`);
+}
+
+function recolor(from, to) {
+  const found = matching(from);
+  for (const attr of ["fill", "stroke"]) {
+    const targets = found.filter((el) => hex(el.getAttribute(attr)));
+    if (targets.length) editor.svgCanvas.changeSelectedAttribute(attr, to, targets);
+  }
+  editor.svgCanvas.clearSelection();
+}
+
+function palette() {
+  const counts = new Map();
+  for (const el of shapes()) {
+    const c = colorOf(el);
+    if (c) counts.set(c, (counts.get(c) || 0) + 1);
+  }
+  $("palette").replaceChildren(...[...counts].sort((a, b) => b[1] - a[1]).slice(0, 200).map(([color, n]) => {
+    const li = document.createElement("li");
+    const swatch = Object.assign(document.createElement("input"), { type: "color", value: color, ariaLabel: `Recolor ${color}` });
+    swatch.onchange = () => recolor(color, swatch.value);
+    const label = Object.assign(document.createElement("span"), { textContent: `${color} · ${n}` });
+    const remove = Object.assign(document.createElement("button"), { textContent: "✕", title: "Remove this color", ariaLabel: `Remove ${color}` });
+    remove.onclick = () => erase(color);
+    li.append(swatch, label, remove);
+    return li;
+  }));
+}
+
+function eraseClicked() {
+  if ($("pick").ariaPressed !== "true") return;
+  const el = editor.svgCanvas.getSelectedElements().find(Boolean);
+  const color = el && colorOf(el);
+  if (color) erase(color);
+}
+$("pick").onclick = () => {
+  const on = $("pick").ariaPressed !== "true";
+  $("pick").ariaPressed = String(on);
+  if (on) editor.svgCanvas.setMode("select");
+  say(on ? "Eraser on: click any shape to remove its color." : "Eraser off.");
+};
+
+const clampColors = (v) => Math.min(128, Math.max(2, Math.round(Number(v)) || 16));
+$("range").oninput = () => ($("colors").value = $("range").value);
+$("colors").onchange = () => ($("colors").value = $("range").value = clampColors($("colors").value));
+$("choose").onclick = () => $("file").click();
+$("blank").onclick = () => ($("empty").hidden = true);

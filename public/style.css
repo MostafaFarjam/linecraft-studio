@@ -1,16 +1,45 @@
+:root{color-scheme:light;--sage:#adbbb0;--paper:#f4f5f4;--card:#e8ede9;--ink:#191a1e;--lime:#ecfd94}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html,body{height:100%;margin:0}
-body{display:flex;flex-direction:column;background:#111827;color:#e8edf7;font:13px/1.5 Sora,system-ui,sans-serif}
-header{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem;padding:.6rem .9rem;border-bottom:1px solid #2b364d}
-.brand{font-size:1.15rem;font-weight:800;margin-right:.6rem}
-label{display:flex;align-items:center;gap:.35rem}
-button,select,input{font:inherit;color:#e8edf7;background:#1f293d;border:1px solid #37445f;border-radius:6px;padding:.4rem .7rem}
-button{cursor:pointer;background:#1f5eff;border-color:#1f5eff;font-weight:600}
-button.quiet{background:#1f293d;border-color:#37445f}
-button:disabled{opacity:.4;cursor:default}
-:focus-visible{outline:2px solid #e0218a;outline-offset:2px}
-#status{flex:1;min-width:10rem;opacity:.8}
-main{flex:1;position:relative;min-height:420px}
+body{padding:14px;background:var(--sage);color:var(--ink);font:14px/1.4 Figtree,system-ui,sans-serif}
+.shell{display:flex;gap:14px;height:100%;min-height:600px;padding:12px;background:var(--paper);border-radius:28px;box-shadow:0 20px 50px #33443833}
+nav{display:flex;flex-direction:column;align-items:center;gap:8px;width:76px;padding:14px 8px;background:var(--ink);border-radius:24px}
+.logo{font-size:22px;color:var(--lime);margin-bottom:18px}
+nav button{width:100%;display:grid;justify-items:center;padding:8px 2px;background:none;color:#fff;font-size:11px}
+nav button i{font-style:normal;font-size:20px}
+nav button:hover:enabled{background:#ffffff1f}
+.page{flex:1;min-width:0;display:flex;flex-direction:column;gap:10px}
+header{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;padding:0 4px}
+h1{margin:0;font-size:clamp(24px,3vw,40px);font-weight:500;letter-spacing:-.02em}
+h1 em{font-style:normal;font-size:.55em;background:var(--lime);border-radius:99px;padding:.15em .8em;vertical-align:middle}
+#status{background:#fff;border-radius:99px;padding:8px 16px}
+.grid{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 270px;gap:12px}
+main{position:relative;background:var(--card);border-radius:22px;overflow:hidden}
 iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
-#original{position:absolute;right:1rem;bottom:3.5rem;max-width:min(360px,45%);max-height:45%;background:#fff;border:2px solid #e0218a;box-shadow:0 8px 30px #0008}
+#empty{position:absolute;inset:14px;display:grid;place-content:center;justify-items:center;text-align:center;gap:8px;padding:1rem;background:var(--card);border:2px dashed #9aab9f;border-radius:18px}
+#empty h2{font-size:28px;font-weight:500}
+#empty p{margin:0 0 8px;opacity:.65}
+#original{position:absolute;right:14px;bottom:44px;max-width:45%;max-height:45%;background:#fff;border:3px solid var(--ink);border-radius:14px}
+aside{display:flex;flex-direction:column;gap:12px;min-height:0}
+.card{display:flex;flex-direction:column;gap:8px;background:var(--card);border-radius:22px;padding:14px}
+.card:last-child{flex:1;min-height:220px}
+.lime{background:var(--lime)}
+h2{margin:0;font-size:17px;font-weight:600}
+.row{display:flex;gap:8px}
+input,select,button{font:inherit;color:inherit;border:0;border-radius:99px;padding:8px 14px;background:#fff}
+input[type=range]{flex:1;min-width:0;padding:0;background:none;accent-color:var(--ink)}
+#colors{width:78px}
+label select,label input{display:block;width:100%;margin-top:4px}
+button{cursor:pointer;font-weight:500}
+.dark,#pick[aria-pressed=true]{background:var(--ink);color:#fff}
+button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:3px solid #5a7d00;outline-offset:2px}
+#palette{flex:1;min-height:0;overflow:auto;list-style:none;margin:0;padding:0}
+#palette li{display:flex;align-items:center;gap:8px;padding:4px;margin-bottom:4px;background:#fff;border-radius:99px}
+#palette input{width:30px;height:30px;padding:0;cursor:pointer}
+#palette input::-webkit-color-swatch-wrapper{padding:0}
+#palette input::-webkit-color-swatch{border-radius:99px;border:1px solid #0003}
+#palette span{flex:1;font-size:12px}
+#palette button{padding:4px 11px;background:var(--card)}
+@media(max-width:850px){.shell{height:auto;flex-direction:column}nav{flex-direction:row;width:auto}.logo{margin:0}.grid{grid-template-columns:minmax(0,1fr)}main{height:70vh}.card:last-child{max-height:420px}}
