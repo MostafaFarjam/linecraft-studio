@@ -224,3 +224,76 @@ $("range").oninput = () => ($("colors").value = $("range").value);
 $("colors").onchange = () => ($("colors").value = $("range").value = clampColors($("colors").value));
 $("choose").onclick = () => $("file").click();
 $("blank").onclick = () => ($("empty").hidden = true);
+
+// ---- Studio toolbar (drives the SVG-Edit canvas) ----
+const TOOLS = [
+  ["select", "Select", "M5 3l14 8-6 2-3 6z"],
+  ["ext-panning", "Move view", "M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"],
+  ["fhpath", "Pencil", "M4 20l1-5L16 4l4 4L9 19z"],
+  ["path", "Pen", "M12 3l5 9-3 7h-4l-3-7zM12 3v8"],
+  ["line", "Line", "M5 19L19 5"],
+  ["rect", "Rectangle", "M4 6h16v12H4z"],
+  ["ellipse", "Ellipse", "M12 5a9 7 0 100 14a9 7 0 100-14z"],
+  ["text", "Text", "M5 6V4h14v2M12 4v16M9 20h6"],
+];
+const cv = () => editor.svgCanvas;
+function setTool(mode) {
+  if (!editor) return;
+  $("empty").hidden = true;
+  if (cv().getMode() === "pathedit") cv().pathActions.clear();
+  cv().setMode(mode);
+  markTool();
+}
+function markTool() {
+  const mode = editor && cv().getMode();
+  for (const b of document.querySelectorAll("[data-tool]"))
+    b.ariaPressed = String(b.dataset.tool === mode || (mode === "pathedit" && b.dataset.tool === "select"));
+}
+for (const [mode, name, d] of TOOLS) {
+  const b = document.createElement("button");
+  b.dataset.tool = mode;
+  b.title = name;
+  b.ariaLabel = name;
+  b.innerHTML = `<svg viewBox="0 0 24 24"><path d="${d}"/></svg>`;
+  b.onclick = () => setTool(mode);
+  $("tools").append(b);
+}
+
+// Keep tool highlight and the shape panel in step with the canvas.
+function syncShape() {
+  markTool();
+  const el = cv().getSelectedElements().find(Boolean);
+  $("shape").hidden = !el;
+  if (!el) return;
+  const fill = hex(el.getAttribute("fill")), stroke = hex(el.getAttribute("stroke"));
+  if (fill) $("fill").value = fill;
+  if (stroke) $("stroke").value = stroke;
+  $("width").value = el.getAttribute("stroke-width") || 1;
+}
+addEventListener("message", (e) => {
+  if (e.origin !== location.origin || e.data !== "editor-ready") return;
+  const doc = $("studio").contentDocument;
+  for (const type of ["mouseup", "keyup"]) doc.addEventListener(type, () => setTimeout(syncShape, 80), true);
+  markTool();
+});
+
+const act = (id, fn) => ($(id).onclick = () => {
+  if (!editor) return;
+  fn(cv());
+  setTimeout(syncShape, 80);
+});
+act("undo", (c) => { c.clearSelection(); c.undoMgr.undo(); });
+act("redo", (c) => { c.clearSelection(); c.undoMgr.redo(); });
+act("zin", (c) => editor.bottomPanel.changeZoom(c.getZoom() * 125));
+act("zout", (c) => editor.bottomPanel.changeZoom(c.getZoom() * 80));
+act("fit", () => editor.zoomChanged(window, "canvas"));
+act("nofill", (c) => c.setColor("fill", "none"));
+act("nostroke", (c) => c.setColor("stroke", "none"));
+act("front", (c) => c.moveToTopSelectedElement());
+act("back", (c) => c.moveToBottomSelectedElement());
+act("copy", (c) => c.cloneSelectedElements(20, 20));
+act("del", (c) => (c.getMode() === "pathedit" ? c.pathActions.deletePathNode() : c.deleteSelectedElements()));
+$("fill").onchange = () => editor && cv().setColor("fill", $("fill").value);
+$("stroke").onchange = () => editor && cv().setColor("stroke", $("stroke").value);
+$("width").onchange = () => editor && cv().setStrokeWidth(Number($("width").value));
+addEventListener("resize", () => editor && editor.updateCanvas(true));

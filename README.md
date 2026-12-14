@@ -7,7 +7,7 @@ Turn images into editable vectors, then shape them visually in your browser.
 ## Features
 - **Trace images** to SVG with any number of colors from 2 to 128. Runs in your browser, free, no setup.
 - **Color tools:** see every color in the drawing, recolor it, remove it, or click a shape to erase its color.
-- **Visual editor:** move and resize shapes, drag path points, draw, add text, use layers, zoom and undo.
+- **Visual editor:** move and resize shapes, drag path points, draw, add text, zoom and undo.
 - **Export** as SVG or PNG.
 
 ## How to use
