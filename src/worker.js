@@ -7,18 +7,18 @@ export default {
     if (pathname === "/api/status")
       return json({ ready: Boolean(env.VLLM_BASE_URL && env.ACCESS_CODE) });
     if (pathname !== "/api/generate") return env.ASSETS.fetch(request);
-    if (request.method !== "POST") return json({ error: "فقط POST مجاز است." }, 405);
+    if (request.method !== "POST") return json({ error: "Only POST is allowed." }, 405);
     // Without ACCESS_CODE anyone could spend your GPU, so it is mandatory.
     if (!env.VLLM_BASE_URL || !env.ACCESS_CODE)
-      return json({ error: "سرور مدل هنوز تنظیم نشده است (VLLM_BASE_URL و ACCESS_CODE)." }, 503);
+      return json({ error: "The model server is not configured (VLLM_BASE_URL and ACCESS_CODE)." }, 503);
     if (request.headers.get("x-access-code") !== encodeURIComponent(env.ACCESS_CODE))
-      return json({ error: "رمز دسترسی درست نیست." }, 401);
+      return json({ error: "Wrong access code." }, 401);
     if (Number(request.headers.get("content-length")) > MAX_BYTES)
-      return json({ error: "تصویر خیلی بزرگ است." }, 413);
+      return json({ error: "The image is too large." }, 413);
 
     const body = await request.json().catch(() => null);
     if (!body?.image?.startsWith("data:image/png;base64,") || body.image.length > MAX_BYTES)
-      return json({ error: "تصویر معتبر نیست." }, 400);
+      return json({ error: "Invalid image." }, 400);
 
     let upstream;
     try {
@@ -40,9 +40,9 @@ export default {
         signal: request.signal,
       });
     } catch {
-      return json({ error: "به سرور مدل وصل نشدیم." }, 502);
+      return json({ error: "Could not reach the model server." }, 502);
     }
-    if (!upstream.ok) return json({ error: `سرور مدل خطای ${upstream.status} داد.` }, 502);
+    if (!upstream.ok) return json({ error: `The model server returned error ${upstream.status}.` }, 502);
     return new Response(upstream.body, {
       headers: { "content-type": "text/event-stream", "cache-control": "no-store" },
     });

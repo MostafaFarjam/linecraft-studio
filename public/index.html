@@ -1,50 +1,66 @@
 <!doctype html>
-<html lang="fa" dir="rtl">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>رد قلم | تبدیل تصویر به SVG</title>
-<link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;800&display=swap" rel="stylesheet">
+<title>Linecraft: turn images into editable SVG</title>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <header>
-  <h1>رد قلم</h1>
-  <p>تصویر بدهید، SVG قابل ویرایش تحویل بگیرید.</p>
+  <a class="brand" href="/">Linecraft</a>
+  <nav><a href="#studio">Studio</a><a href="#how">How it works</a></nav>
 </header>
-<main>
-  <section id="stage" aria-label="مقایسه تصویر و وکتور">
-    <label id="drop" for="file">تصویر یا فایل SVG را اینجا رها کنید<span>یا برای انتخاب کلیک کنید</span></label>
+<div class="hero">
+  <h1>Pictures in. Editable vectors out.</h1>
+  <p>Trace logos, diagrams and artwork into clean SVG, then refine and export it in your browser.</p>
+  <button id="sample" class="quiet">Try a sample SVG</button>
+</div>
+<main id="studio">
+  <section id="stage" aria-label="Image and vector comparison">
+    <label id="drop" for="file">Drop an image or SVG here<span>or click to browse, or paste with Ctrl+V</span></label>
     <input id="file" type="file" accept="image/*,.svg">
     <div id="compare" hidden>
-      <img id="vector" alt="خروجی SVG">
-      <img id="raster" alt="تصویر ورودی">
+      <img id="vector" alt="Vector result">
+      <img id="raster" alt="Original image">
       <i id="handle"></i>
-      <input id="split" type="range" min="0" max="100" value="50" aria-label="مرز مقایسه">
+      <input id="split" type="range" min="0" max="100" value="50" aria-label="Comparison divider">
     </div>
   </section>
   <aside>
-    <label>رمز دسترسی<input id="code" type="password" autocomplete="current-password" dir="ltr"></label>
-    <label>نوع تصویر
+    <label>Access code<input id="code" type="password" autocomplete="current-password"></label>
+    <label>Image type
       <select id="temp">
-        <option value="0">نمودار، لوگو، نقشه فنی (دقیق)</option>
-        <option value="0.6">عکس و منظره (آزادتر)</option>
+        <option value="0">Diagram, logo, drawing (precise)</option>
+        <option value="0.6">Photo or scenery (looser)</option>
       </select>
     </label>
     <div class="row">
-      <button id="run" disabled>تبدیل به SVG</button>
-      <button id="stop" class="quiet" disabled>توقف</button>
-      <button id="change" class="quiet">فایل دیگر</button>
+      <button id="run" disabled>Trace to SVG</button>
+      <button id="stop" class="quiet" disabled>Stop</button>
+      <button id="change" class="quiet">Open file</button>
     </div>
-    <p id="status" role="status">در حال بررسی سرور…</p>
-    <textarea id="code-out" dir="ltr" spellcheck="false" placeholder="<svg> …" aria-label="کد SVG"></textarea>
+    <p id="status" role="status">Checking server…</p>
+    <textarea id="code-out" spellcheck="false" placeholder="<svg> …" aria-label="SVG code"></textarea>
+    <small id="stats"></small>
     <div class="row">
-      <button id="copy" class="quiet">کپی کد</button>
-      <button id="save" class="quiet">دانلود SVG</button>
+      <button id="optimize" class="quiet">Optimize</button>
+      <button id="copy" class="quiet">Copy code</button>
+      <button id="save" class="quiet">Download SVG</button>
+      <button id="png" class="quiet">Download PNG</button>
     </div>
   </aside>
 </main>
-<footer>بر پایه مدل <a href="https://github.com/baidu/Unlimited-SVG">Unlimited-SVG</a> از Baidu (مجوز MIT). این سایت غیررسمی است.</footer>
+<section id="how">
+  <h2>How it works</h2>
+  <ol>
+    <li><b>Add an image.</b> It is prepared in your browser at 2048 pixels.</li>
+    <li><b>Trace it.</b> The vector drawing appears live as the model writes it.</li>
+    <li><b>Export.</b> Compare, edit the code, then download SVG or PNG.</li>
+  </ol>
+</section>
+<footer>© 2026 Linecraft</footer>
 <script type="module" src="/app.js"></script>
 </body>
 </html>
