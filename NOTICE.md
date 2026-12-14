@@ -24,3 +24,5 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 Browser tracing uses ImageTracer.js 1.2.6 by András Jankovics (Unlicense, public domain).
+
+The visual editor is SVG-Edit 7.5.0 (MIT and compatible licenses, see public/editor/LICENSE-MIT.txt), https://github.com/SVG-Edit/svgedit

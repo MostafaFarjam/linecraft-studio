@@ -3,71 +3,29 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Linecraft: turn images into editable SVG</title>
+<title>Linecraft Studio: trace images and edit vectors</title>
 <link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <header>
-  <a class="brand" href="/">Linecraft</a>
-  <nav><a href="#studio">Studio</a><a href="#how">How it works</a></nav>
+  <b class="brand">Linecraft</b>
+  <button id="open" disabled>Import image or SVG</button>
+  <input id="file" type="file" accept="image/*,.svg" hidden>
+  <label>Colors<select id="colors"><option>2</option><option>8</option><option selected>16</option><option>32</option><option>64</option></select></label>
+  <label>Engine<select id="engine"><option value="browser">Browser</option><option value="ai">AI model</option></select></label>
+  <input id="code" type="password" placeholder="Access code" aria-label="Access code" hidden>
+  <button id="run" class="quiet" disabled>Re-trace</button>
+  <button id="stop" class="quiet" hidden>Stop</button>
+  <span id="status" role="status">Loading editor…</span>
+  <button id="ref" class="quiet" disabled>Original</button>
+  <button id="save" class="quiet" disabled>Export SVG</button>
+  <button id="png" class="quiet" disabled>Export PNG</button>
 </header>
-<div class="hero">
-  <h1>Pictures in. Editable vectors out.</h1>
-  <p>Trace logos, diagrams and artwork into clean SVG, then refine and export it in your browser.</p>
-  <button id="sample" class="quiet">Try a sample SVG</button>
-</div>
-<main id="studio">
-  <section id="stage" aria-label="Image and vector comparison">
-    <label id="drop" for="file">Drop an image or SVG here<span>or click to browse, or paste with Ctrl+V</span></label>
-    <input id="file" type="file" accept="image/*,.svg">
-    <div id="compare" hidden>
-      <img id="vector" alt="Vector result">
-      <img id="raster" alt="Original image">
-      <i id="handle"></i>
-      <input id="split" type="range" min="0" max="100" value="50" aria-label="Comparison divider">
-    </div>
-  </section>
-  <aside>
-    <label id="colors-row">Colors<select id="colors"><option value="2">2</option><option value="8">8</option><option value="16" selected>16</option><option value="32">32</option></select></label>
-    <label>Engine
-      <select id="engine">
-        <option value="browser">Browser (free, for logos and flat art)</option>
-        <option value="ai">AI model (needs a GPU server)</option>
-      </select>
-    </label>
-    <label id="code-row" hidden>Access code<input id="code" type="password" autocomplete="current-password"></label>
-    <label id="temp-row" hidden>Image type
-      <select id="temp">
-        <option value="0">Diagram, logo, drawing (precise)</option>
-        <option value="0.6">Photo or scenery (looser)</option>
-      </select>
-    </label>
-    <div class="row">
-      <button id="run" disabled>Trace to SVG</button>
-      <button id="stop" class="quiet" disabled>Stop</button>
-      <button id="change" class="quiet">Open file</button>
-    </div>
-    <p id="status" role="status">Choose an image.</p>
-    <textarea id="code-out" spellcheck="false" placeholder="<svg> …" aria-label="SVG code"></textarea>
-    <small id="stats"></small>
-    <div class="row">
-      <button id="optimize" class="quiet">Optimize</button>
-      <button id="copy" class="quiet">Copy code</button>
-      <button id="save" class="quiet">Download SVG</button>
-      <button id="png" class="quiet">Download PNG</button>
-    </div>
-  </aside>
+<main>
+  <iframe id="studio" src="/editor/studio" title="Vector editor"></iframe>
+  <img id="original" alt="Original image" hidden>
 </main>
-<section id="how">
-  <h2>How it works</h2>
-  <ol>
-    <li><b>Add an image.</b> It is prepared in your browser at 2048 pixels.</li>
-    <li><b>Trace it.</b> The vector drawing appears live in your browser, or live from the AI model.</li>
-    <li><b>Export.</b> Compare, edit the code, then download SVG or PNG.</li>
-  </ol>
-</section>
-<footer>© 2026 Linecraft</footer>
 <script src="/imagetracer.js"></script>
 <script type="module" src="/app.js"></script>
 </body>

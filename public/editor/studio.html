@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<link href="./svgedit.css" rel="stylesheet"><title>Editor</title></head>
+<body style="margin:0"><div id="container" style="width:100%;height:100vh"></div>
+<script type="module">
+import Editor from "./Editor.js";
+const editor = new Editor(document.getElementById("container"));
+editor.setConfig({ allowInitialUserOverride: false, noStorageOnLoad: true, forceStorage: false,
+  lang: "en", dimensions: [800, 600], no_save_warning: true,
+  extensions: ["ext-eyedropper", "ext-grid", "ext-panning", "ext-shapes", "ext-polystar", "ext-connector", "ext-markers"],
+  noDefaultExtensions: true });
+await editor.init();
+editor.ready(() => { window.editor = editor; parent.postMessage("editor-ready", location.origin); });
+</script></body></html>
