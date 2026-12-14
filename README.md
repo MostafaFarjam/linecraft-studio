@@ -2,7 +2,7 @@
 
 Turn images into editable SVG. Runs on Cloudflare Workers.
 
-Features: live tracing, before/after comparison, code editor, optimizer, SVG and PNG export, clipboard paste.
+Features: free in-browser tracing (no setup), optional AI tracing, before/after comparison, code editor, optimizer, SVG and PNG export, clipboard paste.
 
 ## Deploy
 Every push to `main` deploys through Cloudflare. To enable image tracing, run a GPU server with vLLM serving

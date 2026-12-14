@@ -4,17 +4,16 @@ const SIZE = 2048;
 let prepared, box, abort, ready = false, url;
 
 const say = (text) => ($("status").textContent = text);
+const ai = () => $("engine").value === "ai";
 const sync = () => {
-  $("run").disabled = !ready || !prepared || !!abort;
+  $("run").disabled = !prepared || !!abort || (ai() && !ready);
   $("stop").disabled = !abort;
 };
 
 fetch("/api/status").then((r) => r.json()).then((s) => {
   ready = s.ready;
-  say(ready ? "Ready. Choose an image."
-    : "Image tracing is offline. You can still open, optimize and export SVG files.");
   sync();
-}).catch(() => say("Could not check the server. Reload the page."));
+}).catch(() => {});
 
 // SVG is shown through <img>, so scripts inside it never run.
 function show(svg) {
@@ -60,7 +59,32 @@ async function load(file) {
   sync();
 }
 
+// Free engine: traces only the picture area, then places it back on the 2048 canvas
+// so comparison and cropped export work the same as with the AI engine.
+async function traceLocal() {
+  say("Tracing…");
+  $("run").disabled = true;
+  const img = $("raster");
+  await img.decode();
+  const k = Math.min(1, 1024 / Math.max(box.w, box.h));
+  const c = Object.assign(document.createElement("canvas"), {
+    width: Math.max(1, Math.round(box.w * k)), height: Math.max(1, Math.round(box.h * k)),
+  });
+  const ctx = c.getContext("2d");
+  ctx.drawImage(img, box.x, box.y, box.w, box.h, 0, 0, c.width, c.height);
+  await new Promise((r) => setTimeout(r, 50));
+  const inner = ImageTracer.imagedataToSVG(ctx.getImageData(0, 0, c.width, c.height), {
+    numberofcolors: Number($("colors").value), colorsampling: 2, pathomit: 8, roundcoords: 2, viewbox: true,
+  }).replace(/^<svg[^>]*>|<\/svg>$/g, "");
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${SIZE} ${SIZE}"><g transform="translate(${box.x} ${box.y}) scale(${box.w / c.width} ${box.h / c.height})">${inner}</g></svg>`;
+  $("code-out").value = svg;
+  show(svg);
+  say("Done. Drag the pink line to compare.");
+  sync();
+}
+
 async function run() {
+  if (!ai()) return traceLocal().catch((e) => { say(e.message); sync(); });
   abort = new AbortController();
   sync();
   $("vector").removeAttribute("src");
@@ -118,6 +142,12 @@ $("stage").ondragover = (e) => e.preventDefault();
 $("stage").ondrop = (e) => { e.preventDefault(); load(e.dataTransfer.files[0]); };
 $("split").oninput = (e) => $("compare").style.setProperty("--x", e.target.value + "%");
 $("run").onclick = run;
+$("engine").onchange = () => {
+  $("code-row").hidden = $("temp-row").hidden = !ai();
+  $("colors-row").hidden = ai();
+  say(ai() && !ready ? "The AI server is not configured yet." : "Ready.");
+  sync();
+};
 $("stop").onclick = () => abort?.abort();
 $("code-out").onchange = (e) => e.target.value && show(e.target.value);
 $("copy").onclick = () => navigator.clipboard.writeText($("code-out").value).then(() => say("Code copied."), () => say("Copy failed."));

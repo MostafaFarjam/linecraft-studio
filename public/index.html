@@ -29,8 +29,15 @@
     </div>
   </section>
   <aside>
-    <label>Access code<input id="code" type="password" autocomplete="current-password"></label>
-    <label>Image type
+    <label id="colors-row">Colors<select id="colors"><option value="2">2</option><option value="8">8</option><option value="16" selected>16</option><option value="32">32</option></select></label>
+    <label>Engine
+      <select id="engine">
+        <option value="browser">Browser (free, for logos and flat art)</option>
+        <option value="ai">AI model (needs a GPU server)</option>
+      </select>
+    </label>
+    <label id="code-row" hidden>Access code<input id="code" type="password" autocomplete="current-password"></label>
+    <label id="temp-row" hidden>Image type
       <select id="temp">
         <option value="0">Diagram, logo, drawing (precise)</option>
         <option value="0.6">Photo or scenery (looser)</option>
@@ -41,7 +48,7 @@
       <button id="stop" class="quiet" disabled>Stop</button>
       <button id="change" class="quiet">Open file</button>
     </div>
-    <p id="status" role="status">Checking server…</p>
+    <p id="status" role="status">Choose an image.</p>
     <textarea id="code-out" spellcheck="false" placeholder="<svg> …" aria-label="SVG code"></textarea>
     <small id="stats"></small>
     <div class="row">
@@ -56,11 +63,12 @@
   <h2>How it works</h2>
   <ol>
     <li><b>Add an image.</b> It is prepared in your browser at 2048 pixels.</li>
-    <li><b>Trace it.</b> The vector drawing appears live as the model writes it.</li>
+    <li><b>Trace it.</b> The vector drawing appears live in your browser, or live from the AI model.</li>
     <li><b>Export.</b> Compare, edit the code, then download SVG or PNG.</li>
   </ol>
 </section>
 <footer>© 2026 Linecraft</footer>
+<script src="/imagetracer.js"></script>
 <script type="module" src="/app.js"></script>
 </body>
 </html>
