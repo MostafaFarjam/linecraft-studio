@@ -89,12 +89,9 @@ export class Editor {
     this.box = [0, 0, 1200, 800];
     this.view = make("svg", { class: "view" });
     this.view.style.touchAction = "none";
-    const defs = make("defs", {}, this.view);
-    this.checker = make("pattern", { id: "checker", patternUnits: "userSpaceOnUse" }, defs);
-    this.checkerRects = [make("rect", { fill: "#fff" }, this.checker), make("rect", { fill: "#ece8df" }, this.checker), make("rect", { fill: "#ece8df" }, this.checker)];
     this.world = make("g", {}, this.view);
-    this.paper = make("rect", { class: "paper", fill: "url(#checker)" }, this.world);
-    this.refImg = make("image", { preserveAspectRatio: "none" }, this.world);
+    this.paper = make("rect", { class: "paper", fill: "#fff" }, this.world);
+    this.refImg = make("image", { preserveAspectRatio: "none", style: "display:none" }, this.world);
     this.doc = make("g", { class: "doc" }, this.world);
     this.ui = make("g", { class: "ui" }, this.world);
     host.prepend(this.view);
@@ -138,7 +135,8 @@ export class Editor {
     const [x, y, w, h] = this.box.map(n2);
     return `<svg xmlns="${NS}" viewBox="${x} ${y} ${w} ${h}" width="${w}" height="${h}">${this.doc.innerHTML}</svg>`;
   }
-  compare(on) { this.doc.style.visibility = on ? "hidden" : ""; }
+  // The original image is only shown while comparing; otherwise only the SVG is visible.
+  compare(on) { this.doc.style.visibility = on ? "hidden" : ""; this.refImg.style.display = on ? "" : "none"; }
   hasReference() { return this.refImg.hasAttribute("href"); }
 
   commit() {
@@ -165,10 +163,6 @@ export class Editor {
   // ---- view ----
   applyView() {
     this.world.setAttribute("transform", `translate(${this.tx} ${this.ty}) scale(${this.k})`);
-    const s = 18 / this.k;
-    this.checker.setAttribute("width", s * 2); this.checker.setAttribute("height", s * 2);
-    [[0, 0], [s, s]].forEach(([x, y], i) => { const r = this.checkerRects[i + 1]; r.setAttribute("x", x); r.setAttribute("y", y); r.setAttribute("width", s); r.setAttribute("height", s); });
-    this.checkerRects[0].setAttribute("width", s * 2); this.checkerRects[0].setAttribute("height", s * 2);
     this.drawUI();
     this.hooks.zoom?.(this.k);
   }
