@@ -2,6 +2,8 @@
 
 Turn images into clean vectors, then shape every color, shape and point in your browser.
 
+**Live site: [https://trace-svg-cloudflare.mostafa8farjam.workers.dev/](https://trace-svg-cloudflare.mostafa8farjam.workers.dev/)**
+
 ![Linecraft](docs/screenshot.png)
 
 ## What it does
