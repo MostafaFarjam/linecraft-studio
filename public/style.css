@@ -71,3 +71,5 @@ small{color:var(--muted)}
 .btns{margin-top:4px}
 details>button{width:100%}
 label output{float:none;display:inline;margin-left:6px}
+
+.ring{fill:#ff4f2e1a;stroke:var(--accent)}

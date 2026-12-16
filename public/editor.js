@@ -317,6 +317,23 @@ export class Editor {
     this.commit();
   }
 
+  // ---- eraser: removes only the shapes under the cursor ----
+  eraseAt(x, y, d) {
+    const leaf = this.leaf(document.elementFromPoint(x, y) || this.view);
+    if (!leaf) return;
+    // While dragging, leave the large background shape alone; a direct click can still remove it.
+    if (d.dragging) {
+      const r = leaf.getBoundingClientRect(), p = this.paper.getBoundingClientRect();
+      if (r.width * r.height > 0.6 * p.width * p.height) return;
+    }
+    leaf.remove(); d.n++;
+  }
+  eraserRing(e) {
+    this.ui.replaceChildren();
+    const p = this.pt(e);
+    make("circle", { class: "ring", cx: p.x, cy: p.y, r: 9 / this.k, "stroke-width": 1.5 / this.k }, this.ui);
+  }
+
   // ---- pen ----
   penDraw(cur, pen = this.pen) {
     const { node, pts } = pen;
@@ -404,13 +421,15 @@ export class Editor {
         break;
       }
       case "eraser":
-        if (leaf) { const c = this.colorOf(leaf); if (c) this.hooks.status?.(`Removed ${this.eraseColor(c)} shape(s). Ctrl+Z restores them.`); }
+        this.setSel([]);
+        this.drag = { type: "erase", n: 0, last: { x: e.clientX, y: e.clientY } };
+        this.eraseAt(e.clientX, e.clientY, this.drag);
         break;
     }
   }
   move(e) {
     const d = this.drag;
-    if (!d) { if (this.pen) this.penDraw(this.pt(e)); return; }
+    if (!d) { if (this.pen) this.penDraw(this.pt(e)); else if (this.tool === "eraser") this.eraserRing(e); return; }
     const p = this.pt(e);
     if (d.type === "pan") { this.tx = d.tx + e.clientX - d.x; this.ty = d.ty + e.clientY - d.y; this.applyView(); }
     else if (d.type === "move") {
@@ -450,6 +469,14 @@ export class Editor {
       if (next?.c === "C") { next.a[0] += dx; next.a[1] += dy; }
       el.setAttribute("d", writePath(segs));
       this.drawUI();
+    } else if (d.type === "erase") {
+      d.dragging = true;
+      // Walk along the stroke so quick drags do not skip shapes.
+      const dist = Math.hypot(e.clientX - d.last.x, e.clientY - d.last.y), steps = Math.max(1, Math.ceil(dist / 4));
+      for (let i = 1; i <= steps; i++)
+        this.eraseAt(d.last.x + (e.clientX - d.last.x) * i / steps, d.last.y + (e.clientY - d.last.y) * i / steps, d);
+      d.last = { x: e.clientX, y: e.clientY };
+      this.eraserRing(e);
     } else if (d.type === "marquee") {
       const s = 1 / this.k, x = Math.min(p.x, d.p.x), y = Math.min(p.y, d.p.y);
       this.ui.replaceChildren();
@@ -463,6 +490,9 @@ export class Editor {
     if (d.type === "move" && d.moved) { this.settle(this.sel); this.commit(); }
     else if (d.type === "resize") { this.settle(this.sel); this.commit(); }
     else if (d.type === "node") this.commit();
+    else if (d.type === "erase") {
+      if (d.n) { this.commit(); this.hooks.status?.(`Erased ${d.n} shape${d.n > 1 ? "s" : ""}. Ctrl+Z restores them.`); }
+    }
     else if (d.type === "shape") {
       const b = d.node.getBoundingClientRect();
       if (b.width < 3 && b.height < 3) return d.node.remove();

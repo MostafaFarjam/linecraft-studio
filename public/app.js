@@ -26,7 +26,7 @@ const TOOLS = [
   ["ellipse", "Ellipse (O)", "M12 5a9 7 0 100 14a9 7 0 100-14z"],
   ["text", "Text (T)", "M5 6V4h14v2M12 4v16M9 20h6"],
   ["|"],
-  ["eraser", "Color eraser (E)", "M4 16l8-9 8 8-4 4H8zM9 11l6 6"],
+  ["eraser", "Eraser (E): click or drag over parts", "M4 16l8-9 8 8-4 4H8zM9 11l6 6"],
 ];
 for (const [tool, title, d] of TOOLS) {
   if (tool === "|") { $("dock").append(document.createElement("i")); continue; }

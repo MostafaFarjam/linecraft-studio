@@ -7,11 +7,11 @@ Turn images into clean vectors, then shape every color, shape and point in your 
 ## What it does
 - **Trace** an image to SVG with any number of colors from 2 to 128. Runs in your browser, free, no setup.
 - **Edit visually:** select, move and resize shapes; double-click a path to drag its points; draw with pen, pencil, line, rectangle, ellipse and text.
-- **Color tools:** every color in the drawing is listed. Recolor it, remove it with one click, or use the color eraser tool on the canvas. A slider groups similar shades.
+- **Color tools:** every color in the drawing is listed. Recolor it, remove it with one click, or erase just the parts you click or drag over with the eraser tool. A slider groups similar shades.
 - **Compare** the vector with the original, undo and redo, zoom, and export SVG or PNG (transparent where you erased).
 
 ## Shortcuts
-`V` select · `H` hand · `P` pen · `B` pencil · `L` line · `R` rectangle · `O` ellipse · `T` text · `E` color eraser · `Del` delete · `Ctrl+D` duplicate · `Ctrl+Z` undo · scroll to zoom · `Space` + drag to pan
+`V` select · `H` hand · `P` pen · `B` pencil · `L` line · `R` rectangle · `O` ellipse · `T` text · `E` eraser · `Del` delete · `Ctrl+D` duplicate · `Ctrl+Z` undo · scroll to zoom · `Space` + drag to pan
 
 ## Deploy
 Pushes to `main` deploy to Cloudflare Workers. Manual deploy: `npm install && npm run deploy`.
