@@ -5,6 +5,8 @@ const all = (sel) => [...document.querySelectorAll(sel)];
 let editor, bitmap, refUrl = "", abort, aiReady = false, timers = {};
 const mobile = matchMedia("(max-width:900px)");
 
+const mk = (tag, props = {}) => Object.assign(document.createElement(tag), props);
+
 // ---- icons ----
 const ICONS = {
   upload: "M12 16V4m0 0L8 8m4-4l4 4M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3", compare: "M12 3v18M4 6h6v12H4zM14 6h6v12h-6z",
@@ -126,22 +128,77 @@ $("flipx").onclick = () => editor.flip("x");
 $("flipy").onclick = () => editor.flip("y");
 $("rot").onclick = () => editor.rotate(90);
 
+// ---- drag to reorder (pointer based, so it also works on touch) ----
+const grip = () => mk("button", { className: "grip mini", innerHTML: "⋮⋮", title: "Drag to reorder, or press ↑ ↓", ariaLabel: "Reorder" });
+function sortable(list, onDrop) {
+  list.addEventListener("pointerdown", (e) => {
+    const g = e.target.closest(".grip"), row = g?.closest("li");
+    if (!row) return;
+    e.preventDefault();
+    g.setPointerCapture(e.pointerId);
+    const from = Number(row.dataset.i);
+    let to = from;
+    row.classList.add("drag");
+    const rows = () => [...list.children].filter((li) => li.dataset.i !== undefined);
+    const mark = () => rows().forEach((li) => li.classList.remove("before", "end"));
+    const move = (ev) => {
+      const r = list.getBoundingClientRect();
+      if (ev.clientY < r.top + 24) list.scrollTop -= 12; else if (ev.clientY > r.bottom - 24) list.scrollTop += 12;
+      const all = rows();
+      const next = all.find((li) => li.getBoundingClientRect().top + li.offsetHeight / 2 > ev.clientY);
+      to = next ? Number(next.dataset.i) : all.length;
+      mark();
+      (next || all[all.length - 1])?.classList.add(next ? "before" : "end");
+    };
+    const up = () => {
+      g.removeEventListener("pointermove", move); g.removeEventListener("pointerup", up); g.removeEventListener("pointercancel", up);
+      mark(); row.classList.remove("drag");
+      if (to !== from && to !== from + 1) onDrop(from, to, rows().length);
+    };
+    g.addEventListener("pointermove", move); g.addEventListener("pointerup", up); g.addEventListener("pointercancel", up);
+  });
+  list.addEventListener("keydown", (e) => {
+    const g = e.target.closest?.(".grip");
+    if (!g || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+    e.preventDefault();
+    const from = Number(g.closest("li").dataset.i), n = [...list.children].filter((li) => li.dataset.i !== undefined).length;
+    const to = e.key === "ArrowUp" ? from - 1 : from + 2;
+    if (to < 0 || to > n) return;
+    onDrop(from, to, n);
+    const target = e.key === "ArrowUp" ? from - 1 : from + 1;
+    setTimeout(() => list.querySelector(`li[data-i="${target}"] .grip`)?.focus(), 30);
+  });
+}
+sortable($("palette"), (from, to, n) => {
+  const colors = JSON.parse($("palette").dataset.colors || "[]");
+  const ok = to >= n ? editor.moveColor(colors[from], colors[n - 1], false) : editor.moveColor(colors[from], colors[to], true);
+  say(ok ? "Color moved. Everything of that color changed stacking order." : "Some shapes sit in groups and stayed in place.");
+  palette(); renderLayers();
+});
+sortable($("layerList"), (from, to, n) => {
+  const shapes = editor.layers();
+  const ok = to >= n ? editor.moveLayer(shapes[from], shapes[n - 1], false) : editor.moveLayer(shapes[from], shapes[to], true);
+  if (!ok) say("This shape is in a group, so it can only move inside that group.");
+  renderLayers(); palette();
+});
+
 // ---- colors ----
-const mk = (tag, props = {}) => Object.assign(document.createElement(tag), props);
 function palette() {
-  const list = editor.colors();
+  const list = editor.colorStack().slice(0, 200);
   $("ccount").textContent = list.length ? `${list.length}` : "";
-  $("palette").replaceChildren(...list.slice(0, 200).map(([color, n]) => {
+  $("palette").replaceChildren(...list.map(([color, n], i) => {
     const li = mk("li");
+    li.dataset.i = i;
     const swatch = mk("input", { type: "color", value: color, ariaLabel: `Recolor ${color}` });
     swatch.onchange = () => editor.recolor(color, swatch.value);
     const name = mk("button", { className: "name mono", textContent: `${color}  ·  ${n}`, title: "Select these shapes" });
     name.onclick = () => editor.selectColor(color);
     const remove = mk("button", { className: "mini", innerHTML: "✕", title: "Remove every shape of this color", ariaLabel: `Remove ${color}` });
     remove.onclick = () => say(`Removed ${editor.eraseColor(color)} shape(s). Ctrl+Z restores them.`);
-    li.append(swatch, name, remove);
+    li.append(grip(), swatch, name, remove);
     return li;
   }));
+  $("palette").dataset.colors = JSON.stringify(list.map((c) => c[0]));
 }
 $("similar").oninput = () => (editor.tol = Number($("similar").value));
 $("removeBg").onclick = () => say(editor.removeBackground() ? "Background removed. Ctrl+Z restores it." : "No large background shape found.");
@@ -160,7 +217,8 @@ function renderLayers() {
     const name = mk("button", { className: "name", textContent: label });
     name.onclick = () => { editor.setTool("select"); editor.setSel([el]); };
     const btn = (ic, title, fn) => { const b = mk("button", { className: "mini", innerHTML: icon(ic), title, ariaLabel: title }); b.onclick = (e) => { e.stopPropagation(); fn(); renderLayers(); }; return b; };
-    li.append(sw, name,
+    li.dataset.i = i;
+    li.append(grip(), sw, name,
       btn(el.hasAttribute("data-hidden") ? "eyeoff" : "eye", "Show or hide", () => editor.toggleFlag(el, "data-hidden")),
       btn(el.hasAttribute("data-locked") ? "lock" : "unlock", "Lock or unlock", () => editor.toggleFlag(el, "data-locked")),
       btn("trash", "Delete", () => { editor.setSel([el]); editor.remove(); }));

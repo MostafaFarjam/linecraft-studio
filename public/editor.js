@@ -312,6 +312,35 @@ export class Editor {
     if (attr === "data-hidden" || attr === "data-locked") this.sel = this.sel.filter((e) => e !== el);
     this.drawUI(); this.commit(); this.hooks.select?.();
   }
+  // Stacking order. Layers are shapes; a "color" moves all of its shapes together.
+  moveLayer(el, ref, above) {
+    if (!el || !ref || el === ref) return true;
+    if (el.parentNode !== ref.parentNode) return false;
+    above ? ref.after(el) : ref.before(el);
+    this.commit();
+    return true;
+  }
+  colorStack() {
+    const m = new Map();
+    this.shapes().forEach((el, i) => {
+      const c = this.colorOf(el);
+      if (!c) return;
+      const e = m.get(c) || { n: 0, top: 0 };
+      e.n++; e.top = i; m.set(c, e);
+    });
+    return [...m].map(([c, e]) => [c, e.n, e.top]).sort((a, b) => b[2] - a[2]);
+  }
+  moveColor(color, target, above) {
+    const all = this.shapes();
+    const group = all.filter((el) => this.colorOf(el) === color), tgt = all.filter((el) => this.colorOf(el) === target);
+    if (!group.length || !tgt.length || color === target) return true;
+    const anchor = above ? tgt[tgt.length - 1] : tgt[0];
+    const movable = group.filter((el) => el.parentNode === anchor.parentNode);
+    if (above) { let ref = anchor; for (const el of movable) { ref.after(el); ref = el; } }
+    else for (const el of movable) anchor.before(el);
+    this.commit();
+    return movable.length === group.length;
+  }
   selectColor(color) { this.setTool("select"); this.setSel(this.shapes().filter((el) => this.near(this.colorOf(el), color))); }
   // Removes only the large shape(s) of the background color, not every shape of that color.
   removeBackground() {
