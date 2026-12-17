@@ -1,19 +1,21 @@
 # Linecraft
 
-Turn images into clean vectors, then shape every color, shape and point in your browser.
+Turn images into clean vectors, then shape every color, layer and point in your browser.
 
 **Live site: [https://trace-svg-cloudflare.mostafa8farjam.workers.dev/](https://trace-svg-cloudflare.mostafa8farjam.workers.dev/)**
 
 ![Linecraft](docs/screenshot.png)
 
 ## What it does
-- **Trace** an image to SVG with any number of colors from 2 to 128. Runs in your browser, free, no setup.
-- **Edit visually:** select, move and resize shapes; double-click a path to drag its points; draw with pen, pencil, line, rectangle, ellipse and text.
-- **Color tools:** every color in the drawing is listed. Recolor it, remove it with one click, or erase just the parts you click or drag over with the eraser tool. A slider groups similar shades.
-- **Compare** the vector with the original, undo and redo, zoom, and export SVG or PNG (transparent where you erased).
+- **Trace** an image to SVG with any number of colors (2 to 128). Presets for logos, illustrations, photos and line art, plus detail and smoothing controls. Runs in your browser, free, no setup.
+- **Edit visually:** select, move, resize, flip and rotate shapes; double-click a path to drag its points; draw with pen, pencil, line, rectangle, ellipse and text.
+- **Layers:** every shape is listed. Select, hide, lock or delete it. Hidden layers are not exported.
+- **Color tools:** see every color, recolor it, select all shapes of a color, or remove it. One click removes the background. The eraser tool removes only the parts you click or drag over.
+- **Export** SVG (download or copy code) or PNG at 1×, 2× or 4×, transparent or white.
+- **Workspace:** light and dark themes, optional grid, command palette (`Ctrl+K`), shortcut list (`?`), and a mobile layout with bottom sheets.
 
 ## Shortcuts
-`V` select · `H` hand · `P` pen · `B` pencil · `L` line · `R` rectangle · `O` ellipse · `T` text · `E` eraser · `Del` delete · `Ctrl+D` duplicate · `Ctrl+Z` undo · scroll to zoom · `Space` + drag to pan
+`V` select · `H` hand · `P` pen · `B` pencil · `L` line · `R` rectangle · `O` ellipse · `T` text · `E` eraser · `Del` delete · `Ctrl+D` duplicate · `Ctrl+Z` undo · `Ctrl+K` commands · scroll to zoom · `Space` + drag to pan
 
 ## Deploy
 Pushes to `main` deploy to Cloudflare Workers. Manual deploy: `npm install && npm run deploy`.

@@ -84,8 +84,9 @@ export class Editor {
   constructor(host, hooks = {}) {
     this.hooks = hooks;
     this.k = 1; this.tx = 0; this.ty = 0;
+    this.inset = { t: 30, b: 130, l: 40, r: 40 };
     this.tool = "select"; this.sel = []; this.hist = []; this.hi = -1; this.tol = 24;
-    this.style = { fill: "#ff4f2e", stroke: "none", width: 2, opacity: 1 };
+    this.style = { fill: "#2557d6", stroke: "none", width: 2, opacity: 1 };
     this.box = [0, 0, 1200, 800];
     this.view = make("svg", { class: "view" });
     this.view.style.touchAction = "none";
@@ -133,7 +134,11 @@ export class Editor {
   }
   toSVG() {
     const [x, y, w, h] = this.box.map(n2);
-    return `<svg xmlns="${NS}" viewBox="${x} ${y} ${w} ${h}" width="${w}" height="${h}">${this.doc.innerHTML}</svg>`;
+    // Hidden layers are not exported; editor-only flags are stripped.
+    const copy = this.doc.cloneNode(true);
+    copy.querySelectorAll("[data-hidden]").forEach((e) => e.remove());
+    copy.querySelectorAll("[data-locked]").forEach((e) => e.removeAttribute("data-locked"));
+    return `<svg xmlns="${NS}" viewBox="${x} ${y} ${w} ${h}" width="${w}" height="${h}">${copy.innerHTML}</svg>`;
   }
   // The original image is only shown while comparing; otherwise only the SVG is visible.
   compare(on) { this.doc.style.visibility = on ? "hidden" : ""; this.refImg.style.display = on ? "" : "none"; }
@@ -167,12 +172,12 @@ export class Editor {
     this.hooks.zoom?.(this.k);
   }
   fit() {
-    const r = this.view.getBoundingClientRect();
+    const r = this.view.getBoundingClientRect(), { t, b, l, r: right } = this.inset;
     const [bx, by, bw, bh] = this.box;
-    const availH = r.height - 130;
-    this.k = Math.max(0.02, Math.min((r.width - 80) / bw, availH / bh, 8));
-    this.tx = (r.width - bw * this.k) / 2 - bx * this.k;
-    this.ty = 30 + (availH - bh * this.k) / 2 - by * this.k;
+    const aw = Math.max(80, r.width - l - right), ah = Math.max(80, r.height - t - b);
+    this.k = Math.max(0.02, Math.min(aw / bw, ah / bh, 8));
+    this.tx = l + (aw - bw * this.k) / 2 - bx * this.k;
+    this.ty = t + (ah - bh * this.k) / 2 - by * this.k;
     this.applyView();
   }
   zoomAt(f, cx, cy) {
@@ -289,6 +294,35 @@ export class Editor {
       return c;
     });
     this.setSel(copies); this.commit();
+  }
+
+  // ---- transform, layers, background ----
+  transformSel(make) {
+    if (!this.sel.length) return;
+    const b = this.bounds(this.sel), cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+    const T = make(new DOMMatrix().translate(cx, cy)).translate(-cx, -cy);
+    for (const el of this.sel) this.apply(el, T, el.getAttribute("transform") || "");
+    this.settle(this.sel); this.drawUI(); this.commit();
+  }
+  flip(axis) { this.transformSel((m) => m.scale(axis === "x" ? -1 : 1, axis === "y" ? -1 : 1)); }
+  rotate(deg) { this.transformSel((m) => m.rotate(deg)); }
+  layers() { return this.shapes().reverse(); }
+  toggleFlag(el, attr) {
+    el.hasAttribute(attr) ? el.removeAttribute(attr) : el.setAttribute(attr, "");
+    if (attr === "data-hidden" || attr === "data-locked") this.sel = this.sel.filter((e) => e !== el);
+    this.drawUI(); this.commit(); this.hooks.select?.();
+  }
+  selectColor(color) { this.setTool("select"); this.setSel(this.shapes().filter((el) => this.near(this.colorOf(el), color))); }
+  // Removes only the large shape(s) of the background color, not every shape of that color.
+  removeBackground() {
+    const p = this.paper.getBoundingClientRect(), area = p.width * p.height;
+    const big = this.shapes().filter((el) => { const r = el.getBoundingClientRect(); return r.width * r.height > 0.6 * area; });
+    if (!big.length) return 0;
+    const color = this.colorOf(big[0]);
+    const hit = big.filter((el) => this.near(this.colorOf(el), color));
+    hit.forEach((el) => el.remove());
+    this.setSel([]); this.commit();
+    return hit.length;
   }
 
   // ---- colors ----

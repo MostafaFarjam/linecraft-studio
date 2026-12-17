@@ -1,58 +1,113 @@
 import { Editor, hex } from "/editor.js";
 import { extractSvg, readSSE } from "/svg.js";
 const $ = (id) => document.getElementById(id);
-let editor, bitmap, refUrl = "", abort, aiReady = false, timer;
+const all = (sel) => [...document.querySelectorAll(sel)];
+let editor, bitmap, refUrl = "", abort, aiReady = false, timers = {};
+const mobile = matchMedia("(max-width:900px)");
 
-const say = (text) => ($("status").textContent = text);
-const ai = () => $("engine").value === "ai";
-editor = new Editor($("canvas"), {
-  change: () => { if (!editor) return; clearTimeout(timer); timer = setTimeout(palette, 200); },
-  select: () => editor && syncProps(),
-  tool: (t) => { for (const b of document.querySelectorAll("[data-tool]")) b.ariaPressed = String(b.dataset.tool === t); },
+// ---- icons ----
+const ICONS = {
+  upload: "M12 16V4m0 0L8 8m4-4l4 4M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3", compare: "M12 3v18M4 6h6v12H4zM14 6h6v12h-6z",
+  undo: "M9 14L4 9l5-5M4 9h10a6 6 0 010 12h-3", redo: "M15 14l5-5-5-5M20 9H10a6 6 0 000 12h3", grid: "M4 4h16v16H4zM4 12h16M12 4v16",
+  sun: "M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5",
+  moon: "M20 14a8 8 0 01-10-10 8 8 0 1010 10z", help: "M9.5 9a2.5 2.5 0 115 0c0 2-2.5 2-2.5 4M12 17v.5M12 3a9 9 0 100 18 9 9 0 000-18z",
+  search: "M11 4a7 7 0 100 14 7 7 0 000-14zM21 21l-5-5", download: "M12 4v12m0 0l-4-4m4 4l4-4M4 20h16", layers: "M12 3l9 5-9 5-9-5zM3 13l9 5 9-5",
+  eye: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 100 6 3 3 0 000-6z",
+  eyeoff: "M3 3l18 18M10 6.2A9.7 9.7 0 0112 6c6 0 10 6 10 6a17 17 0 01-3 3.6M6.6 7.6A16 16 0 002 12s4 7 10 7a9.6 9.6 0 004-.9",
+  lock: "M6 11h12v9H6zM8 11V8a4 4 0 118 0v3", unlock: "M6 11h12v9H6zM8 11V8a4 4 0 017.5-2", trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13",
+  flipx: "M12 3v18M8 7L3 12l5 5zM16 7l5 5-5 5z", flipy: "M3 12h18M7 8l5-5 5 5zM7 16l5 5 5-5z", rotate: "M4 12a8 8 0 108-8M4 4v5h5",
+  minus: "M5 12h14", plus: "M12 5v14M5 12h14", copy: "M9 9h11v11H9zM5 15V4h11", palette: "M12 3a9 9 0 100 18c1.5 0 2-1 1.5-2s0-2 1.5-2h2a3 3 0 003-3c0-6-3.5-11-8-11z",
+  sliders: "M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M6 14v6", wand: "M5 19L17 7M14 4l1-2 1 2 2 1-2 1-1 2-1-2-2-1z",
+  select: "M5 3l14 8-6 2-3 6z", hand: "M8 11V5a1.5 1.5 0 013 0v5m0-1V4a1.5 1.5 0 013 0v6m0-3a1.5 1.5 0 013 0v7a6 6 0 01-6 6H12a5 5 0 01-4-2l-3-4a1.5 1.5 0 012.3-1.8L8 15",
+  pen: "M12 3l5 9-3 7h-4l-3-7zM12 3v8", pencil: "M4 20l1-5L16 4l4 4L9 19z", line: "M5 19L19 5", rect: "M4 6h16v12H4z",
+  ellipse: "M12 5a9 7 0 100 14a9 7 0 100-14z", text: "M5 6V4h14v2M12 4v16M9 20h6", eraser: "M4 16l8-9 8 8-4 4H8zM9 11l6 6",
+};
+const icon = (name) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
+const paintIcons = () => all("[data-icon]").forEach((el) => (el.innerHTML = icon(el.dataset.icon) + (el.tagName === "BUTTON" && !el.classList.contains("ico") ? el.innerHTML.replace(/<svg[\s\S]*<\/svg>/, "") : "")));
+
+// ---- toast and theme ----
+function say(text) {
+  const t = $("status");
+  t.textContent = text; t.style.opacity = 1;
+  clearTimeout(timers.toast);
+  timers.toast = setTimeout(() => (t.style.opacity = 0), 6000);
+}
+function theme(dark) {
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  $("theme").dataset.icon = dark ? "sun" : "moon";
+  $("theme").innerHTML = icon(dark ? "sun" : "moon");
+  try { localStorage.setItem("lc-theme", dark ? "dark" : "light"); } catch {}
+}
+let saved = null;
+try { saved = localStorage.getItem("lc-theme"); } catch {}
+
+// ---- editor ----
+const later = (key, fn, ms = 250) => { clearTimeout(timers[key]); timers[key] = setTimeout(fn, ms); };
+editor = new Editor($("stage"), {
+  change: () => { if (editor) later("ui", refresh); },
+  select: () => editor && (syncProps(), later("layers", renderLayers, 60)),
+  tool: (t) => all("[data-tool]").forEach((b) => (b.ariaPressed = String(b.dataset.tool === t))),
   zoom: (k) => ($("zoomv").textContent = Math.round(k * 100) + "%"),
   status: say,
   editText: () => { $("text").focus(); $("text").select(); },
 });
+function insets() {
+  editor.inset = mobile.matches ? { t: 76, b: 150, l: 8, r: 8 } : { t: 84, b: 84, l: 312, r: 332 };
+}
+insets();
+const sheetOpen = (name) => (document.body.dataset.sheet || "") === name || (!mobile.matches && $("right").dataset.tab === name);
+function refresh() {
+  palette();
+  if (sheetOpen("layers")) renderLayers();
+  if (sheetOpen("export")) info();
+}
 
 // ---- tool dock ----
-const TOOLS = [
-  ["select", "Select (V)", "M5 3l14 8-6 2-3 6z"],
-  ["hand", "Hand (H)", "M8 11V5a1.5 1.5 0 013 0v5m0-1V4a1.5 1.5 0 013 0v6m0-3a1.5 1.5 0 013 0v7a6 6 0 01-6 6H12a5 5 0 01-4-2l-3-4a1.5 1.5 0 012.3-1.8L8 15"],
-  ["|"],
-  ["pen", "Pen (P)", "M12 3l5 9-3 7h-4l-3-7zM12 3v8"],
-  ["pencil", "Pencil (B)", "M4 20l1-5L16 4l4 4L9 19z"],
-  ["line", "Line (L)", "M5 19L19 5"],
-  ["rect", "Rectangle (R)", "M4 6h16v12H4z"],
-  ["ellipse", "Ellipse (O)", "M12 5a9 7 0 100 14a9 7 0 100-14z"],
-  ["text", "Text (T)", "M5 6V4h14v2M12 4v16M9 20h6"],
-  ["|"],
-  ["eraser", "Eraser (E): click or drag over parts", "M4 16l8-9 8 8-4 4H8zM9 11l6 6"],
-];
-for (const [tool, title, d] of TOOLS) {
-  if (tool === "|") { $("dock").append(document.createElement("i")); continue; }
-  const b = Object.assign(document.createElement("button"), { title, ariaLabel: title.replace(/ \(.\)/, ""), innerHTML: `<svg viewBox="0 0 24 24"><path d="${d}"/></svg>` });
-  b.dataset.tool = tool;
-  b.ariaPressed = String(tool === "select");
+const TOOLS = [["select", "Select (V)"], ["hand", "Hand (H)"], ["|"], ["pen", "Pen (P)"], ["pencil", "Pencil (B)"], ["line", "Line (L)"], ["rect", "Rectangle (R)"], ["ellipse", "Ellipse (O)"], ["text", "Text (T)"], ["|"], ["eraser", "Eraser (E): click or drag over parts"]];
+for (const [tool, title] of TOOLS) {
+  if (tool === "|") { $("dock").append(Object.assign(document.createElement("i"), { className: "sep" })); continue; }
+  const b = Object.assign(document.createElement("button"), { title, ariaLabel: title.replace(/ \(.\).*/, ""), innerHTML: icon(tool) });
+  b.dataset.tool = tool; b.ariaPressed = String(tool === "select");
   b.onclick = () => editor.setTool(tool);
   $("dock").append(b);
 }
 
+// ---- panels, tabs, sheets ----
+function setTab(tab) {
+  $("right").dataset.tab = tab;
+  all(".tabs [data-tab]").forEach((b) => (b.ariaSelected = String(b.dataset.tab === tab)));
+  later("tab", refresh, 0);
+}
+all(".tabs [data-tab]").forEach((b) => (b.onclick = () => setTab(b.dataset.tab)));
+setTab("style");
+all(".tabbar [data-sheet]").forEach((b) => (b.onclick = () => {
+  const open = document.body.dataset.sheet === b.dataset.sheet ? "" : b.dataset.sheet;
+  document.body.dataset.sheet = open;
+  all(".tabbar [data-sheet]").forEach((x) => (x.ariaPressed = String(x.dataset.sheet === open)));
+  later("tab", refresh, 0);
+}));
+$("exportTop").onclick = () => {
+  if (mobile.matches) document.body.dataset.sheet = "export"; else setTab("export");
+  info();
+};
+
 // ---- properties ----
 function syncProps() {
   const el = editor.sel[0], s = editor.style;
-  $("propTitle").textContent = !el ? "New shapes" : editor.sel.length > 1 ? `${editor.sel.length} shapes` : el.localName === "text" ? "Text" : "Shape";
+  $("propTitle").textContent = !el ? "New shapes" : editor.sel.length > 1 ? `${editor.sel.length} shapes selected` : el.localName === "text" ? "Text" : "Shape";
   const get = (prop) => el ? (el.style.getPropertyValue(prop) || el.getAttribute(prop) || (prop === "fill" ? "#000000" : "none")) : s[prop];
   const fill = get("fill"), stroke = get("stroke");
   if (hex(fill)) $("fill").value = hex(fill);
   if (hex(stroke)) $("stroke").value = hex(stroke);
   $("fillNone").ariaPressed = String(!hex(fill)); $("strokeNone").ariaPressed = String(!hex(stroke));
-  $("width").value = el ? el.getAttribute("stroke-width") || 1 : s.width;
-  $("opacity").value = el ? el.getAttribute("opacity") || 1 : s.opacity;
+  $("width").value = $("wval").textContent = el ? el.getAttribute("stroke-width") || 1 : s.width;
+  const o = el ? el.getAttribute("opacity") || 1 : s.opacity;
+  $("opacity").value = o; $("oval").textContent = Math.round(o * 100) + "%";
   $("textRow").hidden = !(editor.sel.length === 1 && el.localName === "text");
   if (!$("textRow").hidden) $("text").value = el.textContent;
 }
 const live = (id, prop, value) => {
-  $(id).oninput = () => editor.setStyle(prop, value(), false);
+  $(id).oninput = () => { editor.setStyle(prop, value(), false); $("wval").textContent = $("width").value; $("oval").textContent = Math.round($("opacity").value * 100) + "%"; };
   $(id).onchange = () => { editor.setStyle(prop, value(), true); syncProps(); };
 };
 live("fill", "fill", () => $("fill").value);
@@ -67,29 +122,70 @@ $("front").onclick = () => editor.order(true);
 $("back").onclick = () => editor.order(false);
 $("copy").onclick = () => editor.duplicate();
 $("del").onclick = () => editor.remove();
+$("flipx").onclick = () => editor.flip("x");
+$("flipy").onclick = () => editor.flip("y");
+$("rot").onclick = () => editor.rotate(90);
 
 // ---- colors ----
+const mk = (tag, props = {}) => Object.assign(document.createElement(tag), props);
 function palette() {
-  $("palette").replaceChildren(...editor.colors().slice(0, 200).map(([color, n]) => {
-    const li = document.createElement("li");
-    const swatch = Object.assign(document.createElement("input"), { type: "color", value: color, ariaLabel: `Recolor ${color}` });
+  const list = editor.colors();
+  $("ccount").textContent = list.length ? `${list.length}` : "";
+  $("palette").replaceChildren(...list.slice(0, 200).map(([color, n]) => {
+    const li = mk("li");
+    const swatch = mk("input", { type: "color", value: color, ariaLabel: `Recolor ${color}` });
     swatch.onchange = () => editor.recolor(color, swatch.value);
-    const label = Object.assign(document.createElement("span"), { textContent: `${color}  ·  ${n}` });
-    const remove = Object.assign(document.createElement("button"), { textContent: "✕", title: "Remove this color", ariaLabel: `Remove ${color}` });
+    const name = mk("button", { className: "name mono", textContent: `${color}  ·  ${n}`, title: "Select these shapes" });
+    name.onclick = () => editor.selectColor(color);
+    const remove = mk("button", { className: "mini", innerHTML: "✕", title: "Remove every shape of this color", ariaLabel: `Remove ${color}` });
     remove.onclick = () => say(`Removed ${editor.eraseColor(color)} shape(s). Ctrl+Z restores them.`);
-    li.append(swatch, label, remove);
+    li.append(swatch, name, remove);
     return li;
   }));
 }
 $("similar").oninput = () => (editor.tol = Number($("similar").value));
+$("removeBg").onclick = () => say(editor.removeBackground() ? "Background removed. Ctrl+Z restores it." : "No large background shape found.");
+
+// ---- layers ----
+function renderLayers() {
+  if (!sheetOpen("layers")) return;
+  const shapes = editor.layers(), cap = 300;
+  $("lcount").textContent = shapes.length;
+  $("layerList").replaceChildren(...shapes.slice(0, cap).map((el, i) => {
+    const li = mk("li", { className: (editor.sel.includes(el) ? "on " : "") + (el.hasAttribute("data-hidden") ? "off" : "") });
+    const color = editor.colorOf(el);
+    const sw = mk("span", { className: "sw" });
+    sw.style.background = color || "transparent";
+    const label = el.localName === "text" ? `Text “${el.textContent.slice(0, 18)}”` : `${el.localName[0].toUpperCase() + el.localName.slice(1)} ${shapes.length - i}`;
+    const name = mk("button", { className: "name", textContent: label });
+    name.onclick = () => { editor.setTool("select"); editor.setSel([el]); };
+    const btn = (ic, title, fn) => { const b = mk("button", { className: "mini", innerHTML: icon(ic), title, ariaLabel: title }); b.onclick = (e) => { e.stopPropagation(); fn(); renderLayers(); }; return b; };
+    li.append(sw, name,
+      btn(el.hasAttribute("data-hidden") ? "eyeoff" : "eye", "Show or hide", () => editor.toggleFlag(el, "data-hidden")),
+      btn(el.hasAttribute("data-locked") ? "lock" : "unlock", "Lock or unlock", () => editor.toggleFlag(el, "data-locked")),
+      btn("trash", "Delete", () => { editor.setSel([el]); editor.remove(); }));
+    return li;
+  }));
+  if (shapes.length > cap) $("layerList").append(mk("small", { textContent: `Showing the top ${cap} of ${shapes.length} layers.` }));
+}
 
 // ---- trace ----
+const PRESETS = { logo: [6, 8, 0], art: [16, 6, 0], photo: [48, 5, 2], line: [2, 8, 0] };
 const clamp = (v) => Math.min(128, Math.max(2, Math.round(Number(v)) || 16));
-$("range").oninput = () => ($("colors").value = $("cval").textContent = $("range").value);
-$("colors").onchange = () => ($("colors").value = $("range").value = $("cval").textContent = clamp($("colors").value));
-
+const setColors = (n) => ($("colors").value = $("range").value = $("cval").textContent = n);
+$("range").oninput = () => setColors($("range").value);
+$("colors").onchange = () => setColors(clamp($("colors").value));
+$("detail").oninput = () => ($("dval").textContent = $("detail").value);
+$("smooth").oninput = () => ($("sval").textContent = $("smooth").value);
+all("[data-preset]").forEach((b) => (b.onclick = () => {
+  const [c, d, s] = PRESETS[b.dataset.preset];
+  setColors(c); $("detail").value = $("dval").textContent = d; $("smooth").value = $("sval").textContent = s;
+  all("[data-preset]").forEach((x) => x.classList.toggle("on", x === b));
+  if (bitmap) run();
+}));
+const ai = () => $("engine").value === "ai";
 function canvasFor(width, height, source = bitmap) {
-  const c = Object.assign(document.createElement("canvas"), { width, height });
+  const c = mk("canvas", { width, height });
   const ctx = c.getContext("2d");
   ctx.fillStyle = "#fff";
   ctx.fillRect(0, 0, width, height);
@@ -101,15 +197,17 @@ async function traceLocal() {
   await new Promise((r) => setTimeout(r, 50));
   const k = Math.min(1, 1200 / Math.max(bitmap.width, bitmap.height));
   const c = canvasFor(Math.max(1, Math.round(bitmap.width * k)), Math.max(1, Math.round(bitmap.height * k)));
+  const smooth = Number($("smooth").value);
   return { svg: ImageTracer.imagedataToSVG(c.getContext("2d").getImageData(0, 0, c.width, c.height), {
-    numberofcolors: clamp($("colors").value), colorsampling: 2, pathomit: 8, roundcoords: 2, ltres: 0.5, qtres: 1,
+    numberofcolors: clamp($("colors").value), colorsampling: 2, pathomit: Math.round(40 / Number($("detail").value)),
+    roundcoords: 2, ltres: 0.5, qtres: 1, blurradius: smooth, blurdelta: 20,
   }) };
 }
 async function traceAI() {
   if (!aiReady) throw new Error("The AI server is not configured. Use the Browser engine.");
   const k = 2048 / Math.max(bitmap.width, bitmap.height);
   const w = Math.round(bitmap.width * k), h = Math.round(bitmap.height * k);
-  const c = Object.assign(document.createElement("canvas"), { width: 2048, height: 2048 });
+  const c = mk("canvas", { width: 2048, height: 2048 });
   const ctx = c.getContext("2d");
   ctx.fillStyle = "rgb(127,127,127)";
   ctx.fillRect(0, 0, 2048, 2048);
@@ -131,12 +229,13 @@ async function traceAI() {
   return { svg, crop: [((2048 - w) / 2) / 2048, ((2048 - h) / 2) / 2048, w / 2048, h / 2048] };
 }
 async function run() {
-  if (!bitmap) return;
+  if (!bitmap || abort) return;
   if (editor.edited && !confirm("Tracing again replaces your edits. Continue?")) return;
   abort = new AbortController();
   busy();
   try {
     const { svg, crop } = await (ai() ? traceAI() : traceLocal());
+    insets();
     if (!editor.load(svg, { ref: refUrl, crop })) throw new Error("The result was not a valid SVG.");
     say("Done. Click a shape to edit it; double-click a path to move its points.");
   } catch (error) {
@@ -153,29 +252,33 @@ function busy() {
 }
 
 // ---- files ----
+const SAMPLE = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800"><rect width="1200" height="800" fill="#fff6e5"/><circle cx="880" cy="230" r="120" fill="#ffb703"/><path d="M0 560C200 420 380 420 560 540S960 640 1200 500V800H0z" fill="#2557d6"/><path d="M0 650C240 560 420 600 640 660S1000 720 1200 640V800H0z" fill="#143a8f"/><circle cx="300" cy="300" r="46" fill="#fff"/><circle cx="350" cy="280" r="58" fill="#fff"/><circle cx="410" cy="305" r="44" fill="#fff"/></svg>`;
+async function loadSvgText(text, note) {
+  bitmap = null;
+  $("empty").hidden = true;
+  insets();
+  if (!editor.load(text)) { say("This SVG could not be read."); $("empty").hidden = false; return busy(); }
+  say(note); busy(); refresh();
+}
 async function load(file) {
   if (!file || abort) return;
-  $("empty").hidden = true;
-  if (file.type === "image/svg+xml" || file.name.endsWith(".svg")) {
-    bitmap = null;
-    if (!editor.load(await file.text())) { say("This SVG could not be read."); $("empty").hidden = false; }
-    else say("SVG opened. Click a shape to edit it.");
-    return busy();
-  }
+  if (file.type === "image/svg+xml" || file.name.endsWith(".svg")) return loadSvgText(await file.text(), "SVG opened. Click a shape to edit it.");
   try { bitmap = await createImageBitmap(file); }
-  catch { $("empty").hidden = false; return say("This image cannot be read."); }
+  catch { return say("This image cannot be read."); }
+  $("empty").hidden = true;
   URL.revokeObjectURL(refUrl);
   refUrl = URL.createObjectURL(file);
   await run();
 }
 const download = (blob, name) => {
-  const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: name });
+  const a = mk("a", { href: URL.createObjectURL(blob), download: name });
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 };
 $("open").onclick = $("choose").onclick = () => $("file").click();
 $("file").onchange = (e) => { load(e.target.files[0]); e.target.value = ""; };
-$("blank").onclick = () => ($("empty").hidden = true);
+$("blank").onclick = () => { $("empty").hidden = true; insets(); editor.fit(); };
+$("sample").onclick = () => loadSvgText(SAMPLE, "Sample opened. Try recoloring or erasing parts.");
 addEventListener("dragover", (e) => e.preventDefault());
 addEventListener("drop", (e) => { e.preventDefault(); load(e.dataTransfer.files[0]); });
 addEventListener("paste", (e) => load(e.clipboardData.files[0]));
@@ -185,27 +288,84 @@ $("engine").onchange = busy;
 $("compare").onclick = () => { const on = $("compare").ariaPressed !== "true"; $("compare").ariaPressed = String(on); editor.compare(on); };
 $("undo").onclick = () => editor.undo();
 $("redo").onclick = () => editor.redo();
+$("grid").onclick = () => { const on = $("grid").ariaPressed !== "true"; $("grid").ariaPressed = String(on); $("stage").classList.toggle("nogrid", !on); };
+$("theme").onclick = () => theme(document.documentElement.dataset.theme !== "dark");
 $("zin").onclick = () => editor.zoomBy(1.25);
 $("zout").onclick = () => editor.zoomBy(0.8);
-$("fit").onclick = () => editor.fit();
+$("fit").onclick = () => { insets(); editor.fit(); };
+addEventListener("resize", () => { insets(); editor.drawUI(); });
+mobile.addEventListener("change", () => { insets(); editor.fit(); });
+
+// ---- export ----
+function info() {
+  const svg = editor.toSVG(), [, , w, h] = editor.box;
+  $("info").textContent = `${Math.round(w)} × ${Math.round(h)} px · ${editor.shapes().length.toLocaleString("en")} shapes · ${(new Blob([svg]).size / 1024).toFixed(1)} KB`;
+}
 $("save").onclick = () => download(new Blob([editor.toSVG()], { type: "image/svg+xml" }), "linecraft.svg");
+$("copyCode").onclick = () => navigator.clipboard.writeText(editor.toSVG()).then(() => say("SVG code copied."), () => say("Copy failed."));
 $("png").onclick = () => {
   const img = new Image();
   const src = URL.createObjectURL(new Blob([editor.toSVG()], { type: "image/svg+xml" }));
   img.onload = () => {
-    const k = 2048 / Math.max(img.naturalWidth, img.naturalHeight);
-    const c = Object.assign(document.createElement("canvas"), { width: Math.round(img.naturalWidth * k), height: Math.round(img.naturalHeight * k) });
-    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    const k = Math.min(Number($("scale").value), 8192 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = mk("canvas", { width: Math.round(img.naturalWidth * k), height: Math.round(img.naturalHeight * k) });
+    const ctx = c.getContext("2d");
+    if ($("pngBg").value === "white") { ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height); }
+    ctx.drawImage(img, 0, 0, c.width, c.height);
     c.toBlob((blob) => download(blob, "linecraft.png"));
     URL.revokeObjectURL(src);
   };
   img.onerror = () => say("This drawing cannot be rendered.");
   img.src = src;
 };
-addEventListener("resize", () => editor.drawUI());
 
+// ---- command palette and shortcuts ----
+const COMMANDS = [
+  ["Import image or SVG", "", () => $("file").click()], ["Open the sample drawing", "", () => $("sample").click()], ["Download SVG", "", () => $("save").click()], ["Download PNG", "", () => $("png").click()],
+  ["Copy SVG code", "", () => $("copyCode").click()], ["Trace again", "", run], ["Remove background", "", () => $("removeBg").click()],
+  ["Undo", "Ctrl Z", () => editor.undo()], ["Redo", "Ctrl Shift Z", () => editor.redo()], ["Select all", "Ctrl A", () => { editor.setTool("select"); editor.setSel(editor.shapes()); }],
+  ["Duplicate", "Ctrl D", () => editor.duplicate()], ["Delete", "Del", () => editor.remove()], ["Flip horizontally", "", () => editor.flip("x")],
+  ["Flip vertically", "", () => editor.flip("y")], ["Rotate 90°", "", () => editor.rotate(90)], ["Fit to screen", "", () => $("fit").click()],
+  ["Toggle grid", "", () => $("grid").click()], ["Toggle light or dark", "", () => $("theme").click()], ["Compare with original", "", () => $("compare").click()],
+  ...TOOLS.filter((t) => t[0] !== "|").map(([id, t]) => [`Tool: ${t.replace(/ \(.\).*/, "")}`, t.match(/\((.)\)/)?.[1] || "", () => editor.setTool(id)]),
+];
+let cmdIdx = 0, cmdShown = [];
+function drawCmds() {
+  const q = $("cmdInput").value.toLowerCase();
+  cmdShown = COMMANDS.filter((c) => c[0].toLowerCase().includes(q));
+  cmdIdx = Math.min(cmdIdx, Math.max(0, cmdShown.length - 1));
+  $("cmdList").replaceChildren(...cmdShown.map((c, i) => {
+    const li = mk("li", { className: i === cmdIdx ? "on" : "" });
+    li.append(mk("span", { textContent: c[0] }), mk("kbd", { textContent: c[1] }));
+    li.onclick = () => runCmd(c);
+    return li;
+  }));
+}
+function runCmd(c) { $("cmdModal").hidden = true; c[2](); }
+function openCmd() { $("cmdModal").hidden = false; $("cmdInput").value = ""; cmdIdx = 0; drawCmds(); $("cmdInput").focus(); }
+$("cmd").onclick = openCmd;
+$("cmdInput").oninput = () => { cmdIdx = 0; drawCmds(); };
+$("cmdInput").onkeydown = (e) => {
+  if (e.key === "ArrowDown") cmdIdx = Math.min(cmdShown.length - 1, cmdIdx + 1);
+  else if (e.key === "ArrowUp") cmdIdx = Math.max(0, cmdIdx - 1);
+  else if (e.key === "Enter" && cmdShown[cmdIdx]) return runCmd(cmdShown[cmdIdx]);
+  else return;
+  e.preventDefault(); drawCmds();
+};
+const KEYS = [["Select / Hand", "V / H"], ["Pen / Pencil", "P / B"], ["Line / Rectangle / Ellipse", "L / R / O"], ["Text", "T"], ["Eraser", "E"], ["Undo / Redo", "Ctrl Z / Ctrl Shift Z"], ["Duplicate", "Ctrl D"], ["Select all", "Ctrl A"], ["Delete", "Del"], ["Nudge", "Arrows (Shift = 10×)"], ["Pan", "Space + drag"], ["Zoom", "Scroll"], ["Command palette", "Ctrl K"], ["Finish pen path", "Enter or double-click"], ["Edit points", "Double-click a path"]];
+$("keys").replaceChildren(...KEYS.flatMap(([a, b]) => [mk("dt", { textContent: a }), mk("dd", { innerHTML: `<kbd>${b}</kbd>` })]));
+$("help").onclick = () => ($("helpModal").hidden = false);
+$("helpClose").onclick = () => ($("helpModal").hidden = true);
+for (const id of ["cmdModal", "helpModal"]) $(id).onclick = (e) => e.target.id === id && ($(id).hidden = true);
+addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); return openCmd(); }
+  if (e.key === "Escape") { $("cmdModal").hidden = $("helpModal").hidden = true; }
+  if (e.key === "?" && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) $("helpModal").hidden = false;
+});
+
+// ---- start ----
+paintIcons();
+theme(saved ? saved === "dark" : matchMedia("(prefers-color-scheme: dark)").matches);
 fetch("/api/status").then((r) => r.json()).then((s) => (aiReady = s.ready)).catch(() => {});
-say("Import an image to begin, or start blank.");
-busy();
-palette();
-syncProps();
+say("Drop an image to begin.");
+busy(); refresh(); syncProps();
