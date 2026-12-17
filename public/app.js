@@ -22,6 +22,7 @@ const ICONS = {
   sliders: "M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M6 14v6", wand: "M5 19L17 7M14 4l1-2 1 2 2 1-2 1-1 2-1-2-2-1z",
   select: "M5 3l14 8-6 2-3 6z", hand: "M8 11V5a1.5 1.5 0 013 0v5m0-1V4a1.5 1.5 0 013 0v6m0-3a1.5 1.5 0 013 0v7a6 6 0 01-6 6H12a5 5 0 01-4-2l-3-4a1.5 1.5 0 012.3-1.8L8 15",
   pen: "M12 3l5 9-3 7h-4l-3-7zM12 3v8", pencil: "M4 20l1-5L16 4l4 4L9 19z", line: "M5 19L19 5", rect: "M4 6h16v12H4z",
+  part: "M12 3v4M12 17v4M3 12h4M17 12h4M12 9a3 3 0 100 6 3 3 0 000-6z", brush: "M20 4l-9 9M9 13c-3 0-5 2-5 5 0 1.5-1 2-1 2s4 1 6-1c1.5-1.5 1-4 0-6z",
   ellipse: "M12 5a9 7 0 100 14a9 7 0 100-14z", text: "M5 6V4h14v2M12 4v16M9 20h6", eraser: "M4 16l8-9 8 8-4 4H8zM9 11l6 6",
 };
 const icon = (name) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
@@ -48,7 +49,8 @@ const later = (key, fn, ms = 250) => { clearTimeout(timers[key]); timers[key] = 
 editor = new Editor($("stage"), {
   change: () => { if (editor) later("ui", refresh); },
   select: () => editor && (syncProps(), later("layers", renderLayers, 60)),
-  tool: (t) => all("[data-tool]").forEach((b) => (b.ariaPressed = String(b.dataset.tool === t))),
+  tool: (t) => { all("[data-tool]").forEach((b) => (b.ariaPressed = String(b.dataset.tool === t))); $("opts").hidden = t !== "brush"; syncProps(); },
+  fonts: () => renderFonts(),
   zoom: (k) => ($("zoomv").textContent = Math.round(k * 100) + "%"),
   status: say,
   editText: () => { $("text").focus(); $("text").select(); },
@@ -65,10 +67,10 @@ function refresh() {
 }
 
 // ---- tool dock ----
-const TOOLS = [["select", "Select (V)"], ["hand", "Hand (H)"], ["|"], ["pen", "Pen (P)"], ["pencil", "Pencil (B)"], ["line", "Line (L)"], ["rect", "Rectangle (R)"], ["ellipse", "Ellipse (O)"], ["text", "Text (T)"], ["|"], ["eraser", "Eraser (E): click or drag over parts"]];
+const TOOLS = [["select", "Select (V)"], ["hand", "Hand (H)"], ["|"], ["pen", "Pen (P)"], ["pencil", "Pencil (B)"], ["line", "Line (L)"], ["rect", "Rectangle (R)"], ["ellipse", "Ellipse (O)"], ["text", "Text (T)"], ["|"], ["eraser", "Part eraser (E): click or drag to remove whole parts"], ["brush", "Brush eraser (X): paint to erase, any size"]];
 for (const [tool, title] of TOOLS) {
   if (tool === "|") { $("dock").append(Object.assign(document.createElement("i"), { className: "sep" })); continue; }
-  const b = Object.assign(document.createElement("button"), { title, ariaLabel: title.replace(/ \(.\).*/, ""), innerHTML: icon(tool) });
+  const b = Object.assign(document.createElement("button"), { title, ariaLabel: title.replace(/ \(.\).*/, ""), innerHTML: icon(tool === "eraser" ? "part" : tool) });
   b.dataset.tool = tool; b.ariaPressed = String(tool === "select");
   b.onclick = () => editor.setTool(tool);
   $("dock").append(b);
@@ -105,8 +107,18 @@ function syncProps() {
   $("width").value = $("wval").textContent = el ? el.getAttribute("stroke-width") || 1 : s.width;
   const o = el ? el.getAttribute("opacity") || 1 : s.opacity;
   $("opacity").value = o; $("oval").textContent = Math.round(o * 100) + "%";
+  const texts = editor.sel.filter((e) => e.localName === "text");
+  $("textBox").hidden = !(texts.length || editor.tool === "text");
   $("textRow").hidden = !(editor.sel.length === 1 && el.localName === "text");
   if (!$("textRow").hidden) $("text").value = el.textContent;
+  if (!$("textBox").hidden) {
+    const fam = (texts[0]?.getAttribute("font-family") || editor.style.font || FONTS[0][1]).split(",")[0].replace(/['"]/g, "").trim().toLowerCase();
+    const opt = [...$("font").options].find((o) => o.value.split(",")[0].replace(/['"]/g, "").trim().toLowerCase() === fam);
+    if (opt) $("font").value = opt.value;
+    $("fsize").value = Math.round(Number(texts[0]?.getAttribute("font-size")) || editor.style.fontSize || editor.box[3] / 14);
+  }
+  const fillOn = !!hex(fill), strokeOn = !!hex(stroke);
+  $("mFill").ariaPressed = String(fillOn && !strokeOn); $("mLine").ariaPressed = String(!fillOn && strokeOn); $("mBoth").ariaPressed = String(fillOn && strokeOn);
 }
 const live = (id, prop, value) => {
   $(id).oninput = () => { editor.setStyle(prop, value(), false); $("wval").textContent = $("width").value; $("oval").textContent = Math.round($("opacity").value * 100) + "%"; };
@@ -124,6 +136,52 @@ $("front").onclick = () => editor.order(true);
 $("back").onclick = () => editor.order(false);
 $("copy").onclick = () => editor.duplicate();
 $("del").onclick = () => editor.remove();
+// Appearance: filled, outline only, or both.
+function applyMode(mode) {
+  const fillNone = $("fillNone").ariaPressed === "true", strokeNone = $("strokeNone").ariaPressed === "true";
+  const w = Math.max(Number($("width").value) || 0, 2);
+  if (mode === "fill") {
+    if (fillNone) $("fill").value = $("stroke").value;
+    editor.setStyle("fill", $("fill").value); editor.setStyle("stroke", "none");
+  } else {
+    if (strokeNone && !fillNone) $("stroke").value = $("fill").value;
+    editor.setStyle("stroke", $("stroke").value); editor.setStyle("width", w);
+    editor.setStyle("fill", mode === "line" ? "none" : fillNone ? $("stroke").value : $("fill").value);
+  }
+  editor.commit(); syncProps();
+}
+$("mFill").onclick = () => applyMode("fill");
+$("mLine").onclick = () => applyMode("line");
+$("mBoth").onclick = () => applyMode("both");
+const step = () => Math.min(180, Math.max(1, Number($("rotStep").value) || 15));
+$("rotL").onclick = () => editor.rotate(-step());
+$("rotR").onclick = () => editor.rotate(step());
+
+// ---- text: fonts ----
+const FONTS = [["Sans", "Inter, Helvetica, Arial, sans-serif"], ["Serif", "Georgia, 'Times New Roman', serif"], ["Mono", "'JetBrains Mono', ui-monospace, monospace"], ["Rounded", "'Trebuchet MS', 'Segoe UI', sans-serif"], ["Script", "'Brush Script MT', cursive"]];
+function renderFonts() {
+  const keep = $("font").value;
+  $("font").replaceChildren(...FONTS.map(([n, v]) => mk("option", { textContent: n, value: v })),
+    ...[...editor.fonts.keys()].map((n) => mk("option", { textContent: `${n} (uploaded)`, value: `'${n}', sans-serif` })));
+  if (keep) $("font").value = keep;
+}
+renderFonts();
+$("font").onchange = () => editor.setFont($("font").value);
+$("fsize").onchange = () => editor.setFontSize(Math.max(4, Number($("fsize").value) || 32));
+$("fontUp").onclick = () => $("fontFile").click();
+$("fontFile").onchange = async (e) => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  try {
+    const name = await editor.addFont(file);
+    renderFonts();
+    $("font").value = `'${name}', sans-serif`;
+    editor.setFont($("font").value);
+    say(`Font “${name}” added. It is embedded when you export the SVG.`);
+  } catch (err) { say(err.message || "This font could not be loaded."); }
+};
+$("bsize").oninput = () => { editor.brush = Number($("bsize").value); $("bval").textContent = $("bsize").value; };
 $("flipx").onclick = () => editor.flip("x");
 $("flipy").onclick = () => editor.flip("y");
 $("rot").onclick = () => editor.rotate(90);
@@ -315,6 +373,7 @@ async function loadSvgText(text, note) {
   bitmap = null;
   $("empty").hidden = true;
   insets();
+  await editor.importFonts(text);
   if (!editor.load(text)) { say("This SVG could not be read."); $("empty").hidden = false; return busy(); }
   say(note); busy(); refresh();
 }
@@ -410,7 +469,7 @@ $("cmdInput").onkeydown = (e) => {
   else return;
   e.preventDefault(); drawCmds();
 };
-const KEYS = [["Select / Hand", "V / H"], ["Pen / Pencil", "P / B"], ["Line / Rectangle / Ellipse", "L / R / O"], ["Text", "T"], ["Eraser", "E"], ["Undo / Redo", "Ctrl Z / Ctrl Shift Z"], ["Duplicate", "Ctrl D"], ["Select all", "Ctrl A"], ["Delete", "Del"], ["Nudge", "Arrows (Shift = 10×)"], ["Pan", "Space + drag"], ["Zoom", "Scroll"], ["Command palette", "Ctrl K"], ["Finish pen path", "Enter or double-click"], ["Edit points", "Double-click a path"]];
+const KEYS = [["Select / Hand", "V / H"], ["Pen / Pencil", "P / B"], ["Line / Rectangle / Ellipse", "L / R / O"], ["Text", "T"], ["Part eraser / Brush eraser", "E / X"], ["Brush size", "[ and ]"], ["Rotate", "Drag the round handle (Shift = 15°)"], ["Undo / Redo", "Ctrl Z / Ctrl Shift Z"], ["Duplicate", "Ctrl D"], ["Select all", "Ctrl A"], ["Delete", "Del"], ["Nudge", "Arrows (Shift = 10×)"], ["Pan", "Space + drag"], ["Zoom", "Scroll"], ["Command palette", "Ctrl K"], ["Finish pen path", "Enter or double-click"], ["Edit points", "Double-click a path"]];
 $("keys").replaceChildren(...KEYS.flatMap(([a, b]) => [mk("dt", { textContent: a }), mk("dd", { innerHTML: `<kbd>${b}</kbd>` })]));
 $("help").onclick = () => ($("helpModal").hidden = false);
 $("helpClose").onclick = () => ($("helpModal").hidden = true);
@@ -418,6 +477,7 @@ for (const id of ["cmdModal", "helpModal"]) $(id).onclick = (e) => e.target.id =
 addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); return openCmd(); }
   if (e.key === "Escape") { $("cmdModal").hidden = $("helpModal").hidden = true; }
+  if ((e.key === "[" || e.key === "]") && editor.tool === "brush") { const v = Math.min(200, Math.max(4, Number($("bsize").value) + (e.key === "]" ? 8 : -8))); $("bsize").value = v; $("bsize").oninput(); }
   if (e.key === "?" && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) $("helpModal").hidden = false;
 });
 

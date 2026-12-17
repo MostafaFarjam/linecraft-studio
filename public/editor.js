@@ -85,6 +85,8 @@ export class Editor {
     this.hooks = hooks;
     this.k = 1; this.tx = 0; this.ty = 0;
     this.inset = { t: 30, b: 130, l: 40, r: 40 };
+    this.brush = 24;
+    this.fonts = new Map();
     this.tool = "select"; this.sel = []; this.hist = []; this.hi = -1; this.tol = 24;
     this.style = { fill: "#2557d6", stroke: "none", width: 2, opacity: 1 };
     this.box = [0, 0, 1200, 800];
@@ -138,6 +140,17 @@ export class Editor {
     const copy = this.doc.cloneNode(true);
     copy.querySelectorAll("[data-hidden]").forEach((e) => e.remove());
     copy.querySelectorAll("[data-locked]").forEach((e) => e.removeAttribute("data-locked"));
+    for (const m of copy.querySelectorAll('mask[id^="lc-m-"]'))
+      if (!copy.querySelector(`[mask="url(#${m.id})"]`)) m.remove();
+    copy.querySelectorAll("defs[data-erase]").forEach((d) => { if (!d.children.length) d.remove(); });
+    const used = new Set([...copy.querySelectorAll("text")].map((t) => (t.getAttribute("font-family") || "").split(",")[0].replace(/['"]/g, "").trim()));
+    const css = [...used].filter((n) => this.fonts.has(n)).map((n) => `@font-face{font-family:'${n}';src:url(${this.fonts.get(n).data}) format('${this.fonts.get(n).fmt}')}`).join("");
+    if (css) {
+      const defs = document.createElementNS(NS, "defs"), st = document.createElementNS(NS, "style");
+      st.textContent = css;
+      defs.append(st);
+      copy.prepend(defs);
+    }
     return `<svg xmlns="${NS}" viewBox="${x} ${y} ${w} ${h}" width="${w}" height="${h}">${copy.innerHTML}</svg>`;
   }
   // The original image is only shown while comparing; otherwise only the SVG is visible.
@@ -247,6 +260,8 @@ export class Editor {
     const b = this.bounds(this.sel);
     make("rect", { class: "sel", x: b.x, y: b.y, width: b.w, height: b.h, "stroke-width": 1.5 * s, "stroke-dasharray": `${5 * s} ${4 * s}` }, this.ui);
     const cursors = ["nwse", "ns", "nesw", "ew", "nwse", "ns", "nesw", "ew"];
+    make("line", { class: "rotline", x1: b.x + b.w / 2, y1: b.y, x2: b.x + b.w / 2, y2: b.y - 26 * s, "stroke-width": 1.5 * s }, this.ui);
+    make("circle", { class: "handle", "data-rot": "1", cx: b.x + b.w / 2, cy: b.y - 26 * s, r: 6 * s, "stroke-width": 1.5 * s }, this.ui).style.cursor = "grab";
     [[0, 0], [.5, 0], [1, 0], [1, .5], [1, 1], [.5, 1], [0, 1], [0, .5]].forEach(([hx, hy], i) => {
       const h = make("rect", { class: "handle", x: b.x + hx * b.w - 4.5 * s, y: b.y + hy * b.h - 4.5 * s, width: 9 * s, height: 9 * s, "stroke-width": 1.5 * s, "data-h": `${hx},${hy}` }, this.ui);
       h.style.cursor = cursors[i] + "-resize";
@@ -289,6 +304,7 @@ export class Editor {
     const copies = this.sel.map((el) => {
       const c = el.cloneNode(true);
       el.after(c);
+      this.cloneMask(c);
       this.apply(c, new DOMMatrix().translate(off, off), c.getAttribute("transform") || "");
       this.settle([c]);
       return c;
@@ -360,7 +376,7 @@ export class Editor {
     if (!v && !el.getAttribute("stroke")) v = getComputedStyle(el).fill;
     return hex(v) ?? hex(el.style.stroke || el.getAttribute("stroke"));
   }
-  shapes() { return [...this.doc.querySelectorAll(SHAPES)]; }
+  shapes() { return [...this.doc.querySelectorAll(SHAPES)].filter((el) => !el.closest("defs,mask,clipPath")); }
   near(a, b) { return a && Math.hypot(...rgb(a).map((v, i) => v - rgb(b)[i])) <= this.tol; }
   colors() {
     const m = new Map();
@@ -394,7 +410,118 @@ export class Editor {
   eraserRing(e) {
     this.ui.replaceChildren();
     const p = this.pt(e);
-    make("circle", { class: "ring", cx: p.x, cy: p.y, r: 9 / this.k, "stroke-width": 1.5 / this.k }, this.ui);
+    make("circle", { class: "ring", cx: p.x, cy: p.y, r: (this.tool === "brush" ? this.brush / 2 : 9) / this.k, "stroke-width": 1.5 / this.k }, this.ui);
+  }
+
+  // ---- brush eraser: paints black into a per-shape mask, so shapes keep their geometry ----
+  eraseDefs() {
+    let d = this.doc.querySelector(":scope > defs[data-erase]");
+    if (!d) { d = make("defs", { "data-erase": "" }); this.doc.prepend(d); }
+    return d;
+  }
+  maskFor(el) {
+    const id = /url\(#(lc-m-\d+)\)/.exec(el.getAttribute("mask") || "")?.[1];
+    const found = id && this.doc.querySelector(`mask[id="${id}"]`);
+    if (found) return found;
+    if (el.hasAttribute("mask")) return null;
+    const nid = `lc-m-${++this.maskSeq}`;
+    const mask = make("mask", { id: nid, maskUnits: "userSpaceOnUse", x: -1e5, y: -1e5, width: 2e5, height: 2e5 }, this.eraseDefs());
+    make("rect", { x: -1e5, y: -1e5, width: 2e5, height: 2e5, fill: "#fff" }, mask);
+    el.setAttribute("mask", `url(#${nid})`);
+    return mask;
+  }
+  cloneMask(el) {
+    const id = /url\(#(lc-m-\d+)\)/.exec(el.getAttribute("mask") || "")?.[1];
+    const src = id && this.doc.querySelector(`mask[id="${id}"]`);
+    if (!src) return;
+    this.maskSeq = Math.max(0, ...[...this.doc.querySelectorAll('mask[id^="lc-m-"]')].map((m) => +m.id.slice(5)));
+    const copy = src.cloneNode(true);
+    copy.id = `lc-m-${++this.maskSeq}`;
+    src.parentNode.append(copy);
+    el.setAttribute("mask", `url(#${copy.id})`);
+  }
+  startBrush(p) {
+    this.maskSeq = Math.max(0, ...[...this.doc.querySelectorAll('mask[id^="lc-m-"]')].map((m) => +m.id.slice(5)));
+    const dinv = screen(this.doc).inverse();
+    const cands = this.shapes().filter((el) => !el.hasAttribute("data-hidden") && !el.hasAttribute("data-locked")).map((el) => {
+      const M = dinv.multiply(screen(el));
+      return { el, b: this.rectOf(el, dinv), inv: M.inverse(), scale: Math.sqrt(Math.abs(M.a * M.d - M.b * M.c)) || 1 };
+    });
+    return { type: "brush", w: this.brush / this.k, cands, masks: new Map(), last: p };
+  }
+  rectOf(el, inv) {
+    const r = el.getBoundingClientRect();
+    const a = new DOMPoint(r.left, r.top).matrixTransform(inv), b = new DOMPoint(r.right, r.bottom).matrixTransform(inv);
+    return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) };
+  }
+  brushAt(p, d) {
+    const r = d.w / 2, touched = new Set();
+    for (const c of d.cands) {
+      const b = c.b;
+      if (p.x < b.x - r || p.x > b.x + b.w + r || p.y < b.y - r || p.y > b.y + b.h + r) continue;
+      let en = d.masks.get(c.el);
+      if (!en) {
+        const mask = this.maskFor(c.el);
+        if (!mask) { c.b = { x: 1e12, y: 0, w: 0, h: 0 }; continue; }
+        const path = make("path", { fill: "none", stroke: "#000", "stroke-linecap": "round", "stroke-linejoin": "round", "stroke-width": n2(d.w / c.scale) }, mask);
+        en = { path, d: "", live: false };
+        d.masks.set(c.el, en);
+      }
+      const q = new DOMPoint(p.x, p.y).matrixTransform(c.inv), pt = `${n2(q.x)} ${n2(q.y)}`;
+      en.d += en.live ? ` L${pt}` : ` M${pt} L${pt}`;
+      en.live = true; touched.add(en);
+      en.path.setAttribute("d", en.d);
+    }
+    for (const en of d.masks.values()) if (!touched.has(en)) en.live = false;
+  }
+
+  // ---- text and fonts ----
+  setFont(family, commit = true) {
+    this.style.font = family;
+    for (const el of this.sel) if (el.localName === "text") el.setAttribute("font-family", family);
+    if (commit && this.sel.some((e) => e.localName === "text")) this.commit();
+    this.drawUI();
+  }
+  setFontSize(size, commit = true) {
+    this.style.fontSize = size;
+    for (const el of this.sel) if (el.localName === "text") el.setAttribute("font-size", size);
+    if (commit && this.sel.some((e) => e.localName === "text")) this.commit();
+    this.drawUI();
+  }
+  async addFont(file) {
+    if (file.size > 8 * 1024 * 1024) throw new Error("That font file is larger than 8 MB.");
+    const ext = (file.name.split(".").pop() || "").toLowerCase();
+    const fmt = { ttf: "truetype", otf: "opentype", woff: "woff", woff2: "woff2" }[ext];
+    if (!fmt) throw new Error("Use a .ttf, .otf, .woff or .woff2 file.");
+    const buf = await file.arrayBuffer();
+    const base = file.name.replace(/\.[^.]+$/, "").replace(/[^\w \-]/g, "").trim().slice(0, 40) || "Custom font";
+    let name = base, i = 2;
+    while (this.fonts.has(name)) name = `${base} ${i++}`;
+    const face = new FontFace(name, buf.slice(0));
+    await face.load();
+    document.fonts.add(face);
+    let bin = "";
+    const u = new Uint8Array(buf);
+    for (let k = 0; k < u.length; k += 0x8000) bin += String.fromCharCode(...u.subarray(k, k + 0x8000));
+    this.fonts.set(name, { fmt, data: `data:font/${ext};base64,${btoa(bin)}` });
+    this.hooks.fonts?.();
+    return name;
+  }
+  // Fonts embedded in an SVG exported from here travel with the file.
+  async importFonts(text) {
+    for (const m of text.matchAll(/@font-face\s*\{([^}]*)\}/g)) {
+      const fam = /font-family:\s*['"]?([^;'"]+)['"]?/.exec(m[1])?.[1]?.trim();
+      const src = /url\((data:font\/(\w+);base64,([A-Za-z0-9+/=]+))\)/.exec(m[1]);
+      if (!fam || !src || this.fonts.has(fam)) continue;
+      try {
+        const u = Uint8Array.from(atob(src[3]), (c) => c.charCodeAt(0));
+        const face = new FontFace(fam, u.buffer.slice(0));
+        await face.load();
+        document.fonts.add(face);
+        this.fonts.set(fam, { fmt: { ttf: "truetype", otf: "opentype", woff: "woff", woff2: "woff2" }[src[2]] || "truetype", data: src[1] });
+        this.hooks.fonts?.();
+      } catch { /* ignore a broken embedded font */ }
+    }
   }
 
   // ---- pen ----
@@ -442,7 +569,10 @@ export class Editor {
     const leaf = this.leaf(t);
     switch (this.tool) {
       case "select":
-        if (t.dataset?.h !== undefined) {
+        if (t.dataset?.rot !== undefined) {
+          const b = this.bounds(this.sel), cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+          this.drag = { type: "rotate", cx, cy, a0: Math.atan2(p.y - cy, p.x - cx), base: this.sel.map((el) => el.getAttribute("transform") || "") };
+        } else if (t.dataset?.h !== undefined) {
           const [hx, hy] = t.dataset.h.split(",").map(Number), b = this.bounds(this.sel);
           this.drag = { type: "resize", hx, hy, b, ax: b.x + (1 - hx) * b.w, ay: b.y + (1 - hy) * b.h, base: this.sel.map((el) => el.getAttribute("transform") || "") };
         } else if (leaf) {
@@ -476,13 +606,18 @@ export class Editor {
         this.penDraw(p);
         break;
       case "text": {
-        const text = make("text", { x: n2(p.x), y: n2(p.y), "font-size": n2(this.box[3] / 14), "font-family": "Figtree, Helvetica, Arial, sans-serif" }, this.doc);
+        const text = make("text", { x: n2(p.x), y: n2(p.y), "font-size": n2(this.style.fontSize || this.box[3] / 14), "font-family": this.style.font || "Inter, Helvetica, Arial, sans-serif" }, this.doc);
         text.setAttribute("fill", this.style.fill !== "none" ? this.style.fill : "#18181b");
         text.textContent = "Text";
         this.setTool("select"); this.setSel([text]); this.commit();
         this.hooks.editText?.();
         break;
       }
+      case "brush":
+        this.setSel([]);
+        this.drag = this.startBrush(p);
+        this.brushAt(p, this.drag);
+        break;
       case "eraser":
         this.setSel([]);
         this.drag = { type: "erase", n: 0, last: { x: e.clientX, y: e.clientY } };
@@ -492,7 +627,7 @@ export class Editor {
   }
   move(e) {
     const d = this.drag;
-    if (!d) { if (this.pen) this.penDraw(this.pt(e)); else if (this.tool === "eraser") this.eraserRing(e); return; }
+    if (!d) { if (this.pen) this.penDraw(this.pt(e)); else if (this.tool === "eraser" || this.tool === "brush") this.eraserRing(e); return; }
     const p = this.pt(e);
     if (d.type === "pan") { this.tx = d.tx + e.clientX - d.x; this.ty = d.ty + e.clientY - d.y; this.applyView(); }
     else if (d.type === "move") {
@@ -501,6 +636,18 @@ export class Editor {
       const T = new DOMMatrix().translate(p.x - d.p.x, p.y - d.p.y);
       this.sel.forEach((el, i) => this.apply(el, T, d.base[i]));
       this.drawUI();
+    } else if (d.type === "rotate") {
+      let deg = (Math.atan2(p.y - d.cy, p.x - d.cx) - d.a0) * 180 / Math.PI;
+      if (e.shiftKey) deg = Math.round(deg / 15) * 15;
+      const T = new DOMMatrix().translate(d.cx, d.cy).rotate(deg).translate(-d.cx, -d.cy);
+      this.sel.forEach((el, i) => this.apply(el, T, d.base[i]));
+      this.hooks.status?.(`Rotation ${Math.round(deg)}°  (hold Shift to snap to 15°)`);
+      this.drawUI();
+    } else if (d.type === "brush") {
+      const dist = Math.hypot(p.x - d.last.x, p.y - d.last.y), step = Math.max(d.w / 3, 0.5 / this.k), n = Math.max(1, Math.ceil(dist / step));
+      for (let i = 1; i <= n; i++) this.brushAt({ x: d.last.x + (p.x - d.last.x) * i / n, y: d.last.y + (p.y - d.last.y) * i / n }, d);
+      d.last = p;
+      this.eraserRing(e);
     } else if (d.type === "resize") {
       const { b, hx, hy, ax, ay } = d;
       let sx = hx === 0.5 || !b.w ? 1 : (hx === 1 ? p.x - ax : ax - p.x) / b.w;
@@ -551,7 +698,11 @@ export class Editor {
     this.drag = null;
     if (!d) return;
     if (d.type === "move" && d.moved) { this.settle(this.sel); this.commit(); }
-    else if (d.type === "resize") { this.settle(this.sel); this.commit(); }
+    else if (d.type === "resize" || d.type === "rotate") { this.settle(this.sel); this.commit(); }
+    else if (d.type === "brush") {
+      if (d.masks.size) { this.commit(); this.hooks.status?.("Erased with the brush. Ctrl+Z undoes the whole stroke."); }
+      this.drawUI();
+    }
     else if (d.type === "node") this.commit();
     else if (d.type === "erase") {
       if (d.n) { this.commit(); this.hooks.status?.(`Erased ${d.n} shape${d.n > 1 ? "s" : ""}. Ctrl+Z restores them.`); }
@@ -600,7 +751,7 @@ export class Editor {
       clearTimeout(this.nudge); this.nudge = setTimeout(() => this.commit(), 400);
       return;
     }
-    const tools = { v: "select", h: "hand", p: "pen", b: "pencil", r: "rect", o: "ellipse", l: "line", t: "text", e: "eraser" };
+    const tools = { v: "select", h: "hand", p: "pen", b: "pencil", r: "rect", o: "ellipse", l: "line", t: "text", e: "eraser", x: "brush" };
     if (!mod && tools[k]) this.setTool(tools[k]);
   }
 }

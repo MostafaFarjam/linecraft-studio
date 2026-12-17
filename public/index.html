@@ -65,18 +65,24 @@
   </div>
   <section class="card glass" data-card="style">
     <h2 id="propTitle">New shapes</h2>
+    <div class="seg" role="group" aria-label="Appearance"><button id="mFill">Filled</button><button id="mLine">Outline</button><button id="mBoth">Both</button></div>
     <div class="grid2">
       <label>Fill<span class="pair"><input id="fill" type="color" value="#2557d6"><button id="fillNone" aria-pressed="false" title="No fill">∅</button></span></label>
       <label>Stroke<span class="pair"><input id="stroke" type="color" value="#141b29"><button id="strokeNone" aria-pressed="true" title="No stroke">∅</button></span></label>
     </div>
     <label>Stroke width <output id="wval">2</output><input id="width" type="range" min="0" max="60" value="2"></label>
     <label>Opacity <output id="oval">100%</output><input id="opacity" type="range" min="0.05" max="1" step="0.05" value="1"></label>
-    <label id="textRow" hidden>Text<input id="text" type="text"></label>
+    <div id="textBox" hidden>
+      <label id="textRow">Text<input id="text" type="text"></label>
+      <label>Font<select id="font"></select></label>
+      <div class="pair"><button id="fontUp" style="flex:1;width:auto">Upload font…</button><input id="fsize" type="number" min="4" max="999" title="Font size" aria-label="Font size"></div>
+      <input id="fontFile" type="file" accept=".ttf,.otf,.woff,.woff2" hidden>
+      <small>TTF, OTF, WOFF or WOFF2. Uploaded fonts are embedded in the exported SVG.</small>
+    </div>
     <div class="btns">
       <button id="flipx"><i data-icon="flipx"></i>Flip H</button><button id="flipy"><i data-icon="flipy"></i>Flip V</button>
-      <button id="rot"><i data-icon="rotate"></i>Rotate 90°</button><button id="copy"><i data-icon="copy"></i>Duplicate</button>
+      <div class="pair wide"><button id="rotL" aria-label="Rotate left" title="Rotate left">⟲</button><input id="rotStep" type="number" min="1" max="180" value="15" aria-label="Rotation step in degrees"><button id="rotR" aria-label="Rotate right" title="Rotate right">⟳</button><button id="rot" style="flex:1;width:auto">90°</button></div><button id="copy"><i data-icon="copy"></i>Duplicate</button><button id="del" class="danger"><i data-icon="trash"></i>Delete</button>
       <button id="front">Bring forward</button><button id="back">Send back</button>
-      <button id="del" class="danger wide"><i data-icon="trash"></i>Delete</button>
     </div>
   </section>
   <section class="card glass grow" data-card="layers">
@@ -97,6 +103,7 @@
 </aside>
 
 <div id="status" class="toast glass" role="status">Loading…</div>
+<div id="opts" class="opts glass" hidden><label>Brush size <output id="bval">24</output><input id="bsize" type="range" min="4" max="200" value="24"></label></div>
 <div class="dock glass" id="dock" role="toolbar" aria-label="Tools"></div>
 <div class="zoom glass"><button id="zout" class="ico" data-icon="minus" aria-label="Zoom out"></button><button id="fit" title="Fit to screen"><span id="zoomv">100%</span></button><button id="zin" class="ico" data-icon="plus" aria-label="Zoom in"></button></div>
 
