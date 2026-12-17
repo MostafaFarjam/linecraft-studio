@@ -103,6 +103,11 @@
 </aside>
 
 <div id="status" class="toast glass" role="status">Loading…</div>
+<div id="toneOpts" class="opts glass" hidden>
+  <div class="seg2" role="group" aria-label="Which tones"><button id="toneDark" aria-pressed="true">Remove dark</button><button id="toneLight" aria-pressed="false">Remove light</button></div>
+  <label>Strength <output id="tval">30%</output><input id="tamount" type="range" min="1" max="90" value="30"></label>
+  <div class="seg2" role="group" aria-label="Where"><button id="toneArea" aria-pressed="true">Click or drag an area</button><button id="toneAll" aria-pressed="false">Whole drawing</button></div>
+</div>
 <div id="opts" class="opts glass" hidden><label>Brush size <output id="bval">24</output><input id="bsize" type="range" min="4" max="200" value="24"></label></div>
 <div class="dock glass" id="dock" role="toolbar" aria-label="Tools"></div>
 <div class="zoom glass"><button id="zout" class="ico" data-icon="minus" aria-label="Zoom out"></button><button id="fit" title="Fit to screen"><span id="zoomv">100%</span></button><button id="zin" class="ico" data-icon="plus" aria-label="Zoom in"></button></div>

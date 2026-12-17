@@ -86,6 +86,7 @@ export class Editor {
     this.k = 1; this.tx = 0; this.ty = 0;
     this.inset = { t: 30, b: 130, l: 40, r: 40 };
     this.brush = 24;
+    this.tone = { mode: "dark", amount: 30, scope: "area" };
     this.fonts = new Map();
     this.tool = "select"; this.sel = []; this.hist = []; this.hi = -1; this.tol = 24;
     this.style = { fill: "#2557d6", stroke: "none", width: 2, opacity: 1 };
@@ -122,6 +123,7 @@ export class Editor {
     let box = parsed.box;
     if (crop) box = [box[0] + crop[0] * box[2], box[1] + crop[1] * box[3], crop[2] * box[2], crop[3] * box[3]];
     this.box = box;
+    this._tp = null;
     this.doc.replaceChildren(...parsed.nodes);
     for (const el of [this.paper, this.refImg]) {
       el.setAttribute("x", box[0]); el.setAttribute("y", box[1]); el.setAttribute("width", box[2]); el.setAttribute("height", box[3]);
@@ -158,6 +160,7 @@ export class Editor {
   hasReference() { return this.refImg.hasAttribute("href"); }
 
   commit() {
+    this._tp = null;
     const snap = this.doc.innerHTML;
     if (snap === this.hist[this.hi]) return;
     this.hist.splice(this.hi + 1);
@@ -170,6 +173,7 @@ export class Editor {
     const i = this.hi + dir;
     if (i < 0 || i >= this.hist.length) return;
     this.hi = i;
+    this._tp = null;
     this.doc.innerHTML = this.hist[i];
     this.sel = []; this.nodes = this.pen = null;
     this.drawUI(); this.hooks.change?.(); this.hooks.select?.();
@@ -475,6 +479,56 @@ export class Editor {
     for (const en of d.masks.values()) if (!touched.has(en)) en.live = false;
   }
 
+  // ---- tone remover: delete only dark or only light colors in a chosen area ----
+  tonePrep() {
+    if (this._tp) return this._tp;
+    const inv = screen(this.doc).inverse();
+    const lum = (c) => { const [r, g, b] = rgb(c); return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255; };
+    return (this._tp = this.shapes().filter((el) => !el.hasAttribute("data-hidden") && !el.hasAttribute("data-locked"))
+      .map((el) => ({ el, b: this.rectOf(el, inv), c: this.colorOf(el) })).filter((x) => x.c).map((x) => ({ ...x, l: lum(x.c) })));
+  }
+  areaOf(a, b) { return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) }; }
+  toneMatches(region) {
+    const { mode, amount } = this.tone, t = amount / 100;
+    return this.tonePrep().filter(({ b, l }) => {
+      if (!(mode === "dark" ? l <= t : l >= 1 - t)) return false;
+      if (!region) return true;
+      const w = Math.max(0, Math.min(b.x + b.w, region.x + region.w) - Math.max(b.x, region.x));
+      const h = Math.max(0, Math.min(b.y + b.h, region.y + region.h) - Math.max(b.y, region.y));
+      const area = b.w * b.h;
+      // A shape counts when at least half of it lies inside the area.
+      return area < 1e-6 ? w > 0 || h > 0 : (w * h) / area >= 0.5;
+    });
+  }
+  toneRegion(e) {
+    if (this.tone.scope === "all") return { all: true, region: null };
+    const leaf = this.leaf(document.elementFromPoint(e.clientX, e.clientY) || this.view);
+    return leaf ? { region: this.rectOf(leaf, screen(this.doc).inverse()) } : { none: true };
+  }
+  showTone(region, none = false) {
+    this.ui.replaceChildren();
+    const s = 1 / this.k, hits = none ? [] : this.toneMatches(region);
+    if (region) make("rect", { class: "sel", x: region.x, y: region.y, width: region.w, height: region.h, "stroke-width": 1.5 * s, "stroke-dasharray": `${5 * s} ${4 * s}` }, this.ui);
+    for (const { b } of hits.slice(0, 400)) make("rect", { class: "hit", x: b.x, y: b.y, width: b.w, height: b.h }, this.ui);
+    this.hooks.toneCount?.(hits.length);
+    return hits;
+  }
+  tonePreview(e) { const r = this.toneRegion(e); this.showTone(r.region, r.none); }
+  refreshTone() { if (this.tool === "tone") this.showTone(null, true); }
+  applyTone(d, e) {
+    let region = null, none = false;
+    if (this.tone.scope === "area") {
+      if (Math.hypot(e.clientX - d.cx, e.clientY - d.cy) > 5) region = this.areaOf(d.p, this.pt(e));
+      else { const r = this.toneRegion(e); region = r.region; none = !!r.none; }
+    }
+    const hits = none ? [] : this.toneMatches(region).map((x) => x.el);
+    hits.forEach((el) => el.remove());
+    this.setSel([]);
+    if (hits.length) this.commit();
+    this.ui.replaceChildren();
+    this.hooks.status?.(hits.length ? `Removed ${hits.length} ${this.tone.mode} shape${hits.length > 1 ? "s" : ""}. Ctrl+Z restores them.` : "Nothing matched. Try a higher strength or a larger area.");
+  }
+
   // ---- text and fonts ----
   setFont(family, commit = true) {
     this.style.font = family;
@@ -618,6 +672,10 @@ export class Editor {
         this.drag = this.startBrush(p);
         this.brushAt(p, this.drag);
         break;
+      case "tone":
+        this.setSel([]);
+        this.drag = { type: "tone", p, cx: e.clientX, cy: e.clientY };
+        break;
       case "eraser":
         this.setSel([]);
         this.drag = { type: "erase", n: 0, last: { x: e.clientX, y: e.clientY } };
@@ -627,7 +685,7 @@ export class Editor {
   }
   move(e) {
     const d = this.drag;
-    if (!d) { if (this.pen) this.penDraw(this.pt(e)); else if (this.tool === "eraser" || this.tool === "brush") this.eraserRing(e); return; }
+    if (!d) { if (this.pen) this.penDraw(this.pt(e)); else if (this.tool === "eraser" || this.tool === "brush") this.eraserRing(e); else if (this.tool === "tone") this.tonePreview(e); return; }
     const p = this.pt(e);
     if (d.type === "pan") { this.tx = d.tx + e.clientX - d.x; this.ty = d.ty + e.clientY - d.y; this.applyView(); }
     else if (d.type === "move") {
@@ -636,6 +694,9 @@ export class Editor {
       const T = new DOMMatrix().translate(p.x - d.p.x, p.y - d.p.y);
       this.sel.forEach((el, i) => this.apply(el, T, d.base[i]));
       this.drawUI();
+    } else if (d.type === "tone") {
+      if (Math.hypot(e.clientX - d.cx, e.clientY - d.cy) > 5 && this.tone.scope === "area") this.showTone(this.areaOf(d.p, p));
+      else this.tonePreview(e);
     } else if (d.type === "rotate") {
       let deg = (Math.atan2(p.y - d.cy, p.x - d.cx) - d.a0) * 180 / Math.PI;
       if (e.shiftKey) deg = Math.round(deg / 15) * 15;
@@ -699,6 +760,7 @@ export class Editor {
     if (!d) return;
     if (d.type === "move" && d.moved) { this.settle(this.sel); this.commit(); }
     else if (d.type === "resize" || d.type === "rotate") { this.settle(this.sel); this.commit(); }
+    else if (d.type === "tone") this.applyTone(d, e);
     else if (d.type === "brush") {
       if (d.masks.size) { this.commit(); this.hooks.status?.("Erased with the brush. Ctrl+Z undoes the whole stroke."); }
       this.drawUI();
@@ -751,7 +813,7 @@ export class Editor {
       clearTimeout(this.nudge); this.nudge = setTimeout(() => this.commit(), 400);
       return;
     }
-    const tools = { v: "select", h: "hand", p: "pen", b: "pencil", r: "rect", o: "ellipse", l: "line", t: "text", e: "eraser", x: "brush" };
+    const tools = { v: "select", h: "hand", p: "pen", b: "pencil", r: "rect", o: "ellipse", l: "line", t: "text", e: "eraser", x: "brush", c: "tone" };
     if (!mod && tools[k]) this.setTool(tools[k]);
   }
 }
