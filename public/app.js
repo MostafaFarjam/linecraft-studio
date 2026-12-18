@@ -23,6 +23,7 @@ const ICONS = {
   select: "M5 3l14 8-6 2-3 6z", hand: "M8 11V5a1.5 1.5 0 013 0v5m0-1V4a1.5 1.5 0 013 0v6m0-3a1.5 1.5 0 013 0v7a6 6 0 01-6 6H12a5 5 0 01-4-2l-3-4a1.5 1.5 0 012.3-1.8L8 15",
   pen: "M12 3l5 9-3 7h-4l-3-7zM12 3v8", pencil: "M4 20l1-5L16 4l4 4L9 19z", line: "M5 19L19 5", rect: "M4 6h16v12H4z",
   part: "M12 3v4M12 17v4M3 12h4M17 12h4M12 9a3 3 0 100 6 3 3 0 000-6z", brush: "M20 4l-9 9M9 13c-3 0-5 2-5 5 0 1.5-1 2-1 2s4 1 6-1c1.5-1.5 1-4 0-6z",
+  restore: "M3 12a9 9 0 109-9 9 9 0 00-6.4 2.6L3 8M3 3v5h5",
   tone: "M12 3a9 9 0 100 18 9 9 0 000-18zM12 3v18M12 7a5 5 0 010 10",
   ellipse: "M12 5a9 7 0 100 14a9 7 0 100-14z", text: "M5 6V4h14v2M12 4v16M9 20h6", eraser: "M4 16l8-9 8 8-4 4H8zM9 11l6 6",
 };
@@ -50,7 +51,8 @@ const later = (key, fn, ms = 250) => { clearTimeout(timers[key]); timers[key] = 
 editor = new Editor($("stage"), {
   change: () => { if (editor) later("ui", refresh); },
   select: () => editor && (syncProps(), later("layers", renderLayers, 60)),
-  tool: (t) => { all("[data-tool]").forEach((b) => (b.ariaPressed = String(b.dataset.tool === t))); $("opts").hidden = t !== "brush"; $("toneOpts").hidden = t !== "tone"; syncProps(); },
+  tool: (t) => { all("[data-tool]").forEach((b) => (b.ariaPressed = String(b.dataset.tool === t))); $("opts").hidden = t !== "brush"; $("toneOpts").hidden = t !== "tone"; $("restoreOpts").hidden = t !== "restore"; if (t === "restore") say("Erased parts appear faded. Click or drag over them to restore."); syncProps(); },
+  restoreInfo: (n) => ($("rcount").textContent = `${n} erased`),
   toneCount: (n) => say(n ? `${n} shape${n > 1 ? "s" : ""} marked in red will be removed. Click or release to apply.` : "Nothing would be removed here. Move over a part, or raise the strength."),
   fonts: () => renderFonts(),
   zoom: (k) => ($("zoomv").textContent = Math.round(k * 100) + "%"),
@@ -69,7 +71,7 @@ function refresh() {
 }
 
 // ---- tool dock ----
-const TOOLS = [["select", "Select (V)"], ["hand", "Hand (H)"], ["|"], ["pen", "Pen (P)"], ["pencil", "Pencil (B)"], ["line", "Line (L)"], ["rect", "Rectangle (R)"], ["ellipse", "Ellipse (O)"], ["text", "Text (T)"], ["|"], ["eraser", "Part eraser (E): click or drag to remove whole parts"], ["brush", "Brush eraser (X): paint to erase, any size"], ["tone", "Tone remover (C): remove only dark or only light colors"]];
+const TOOLS = [["select", "Select (V)"], ["hand", "Hand (H)"], ["|"], ["pen", "Pen (P)"], ["pencil", "Pencil (B)"], ["line", "Line (L)"], ["rect", "Rectangle (R)"], ["ellipse", "Ellipse (O)"], ["text", "Text (T)"], ["|"], ["eraser", "Part eraser (E): click or drag to remove whole parts"], ["brush", "Brush eraser (X): paint to erase, any size"], ["tone", "Tone remover (C): remove only dark or only light colors"], ["restore", "Restore (U): click an erased part to bring it back"]];
 for (const [tool, title] of TOOLS) {
   if (tool === "|") { $("dock").append(Object.assign(document.createElement("i"), { className: "sep" })); continue; }
   const b = Object.assign(document.createElement("button"), { title, ariaLabel: title.replace(/ \(.\).*/, ""), innerHTML: icon(tool === "eraser" ? "part" : tool) });
@@ -190,6 +192,7 @@ $("toneLight").onclick = () => toneSet({ mode: "light" }, $("toneLight"), $("ton
 $("toneArea").onclick = () => toneSet({ scope: "area" }, $("toneArea"), $("toneAll"));
 $("toneAll").onclick = () => toneSet({ scope: "all" }, $("toneAll"), $("toneArea"));
 $("tamount").oninput = () => { editor.tone.amount = Number($("tamount").value); $("tval").textContent = $("tamount").value + "%"; };
+$("restoreAll").onclick = () => { editor.restoreAll(); say("Everything erased was restored."); };
 $("bsize").oninput = () => { editor.brush = Number($("bsize").value); $("bval").textContent = $("bsize").value; };
 $("flipx").onclick = () => editor.flip("x");
 $("flipy").onclick = () => editor.flip("y");
@@ -447,7 +450,7 @@ $("png").onclick = () => {
 
 // ---- command palette and shortcuts ----
 const COMMANDS = [
-  ["Import image or SVG", "", () => $("file").click()], ["Open the sample drawing", "", () => $("sample").click()], ["Download SVG", "", () => $("save").click()], ["Download PNG", "", () => $("png").click()],
+  ["Import image or SVG", "", () => $("file").click()], ["Open the sample drawing", "", () => $("sample").click()], ["Restore everything erased", "", () => editor.restoreAll()], ["Discard erased parts for good", "", () => { editor.discardErased(); say("Erased parts were discarded permanently."); }], ["Download SVG", "", () => $("save").click()], ["Download PNG", "", () => $("png").click()],
   ["Copy SVG code", "", () => $("copyCode").click()], ["Trace again", "", run], ["Remove background", "", () => $("removeBg").click()],
   ["Undo", "Ctrl Z", () => editor.undo()], ["Redo", "Ctrl Shift Z", () => editor.redo()], ["Select all", "Ctrl A", () => { editor.setTool("select"); editor.setSel(editor.shapes()); }],
   ["Duplicate", "Ctrl D", () => editor.duplicate()], ["Delete", "Del", () => editor.remove()], ["Flip horizontally", "", () => editor.flip("x")],
@@ -478,7 +481,7 @@ $("cmdInput").onkeydown = (e) => {
   else return;
   e.preventDefault(); drawCmds();
 };
-const KEYS = [["Select / Hand", "V / H"], ["Pen / Pencil", "P / B"], ["Line / Rectangle / Ellipse", "L / R / O"], ["Text", "T"], ["Part eraser / Brush eraser", "E / X"], ["Tone remover (dark or light)", "C"], ["Brush size", "[ and ]"], ["Rotate", "Drag the round handle (Shift = 15°)"], ["Undo / Redo", "Ctrl Z / Ctrl Shift Z"], ["Duplicate", "Ctrl D"], ["Select all", "Ctrl A"], ["Delete", "Del"], ["Nudge", "Arrows (Shift = 10×)"], ["Pan", "Space + drag"], ["Zoom", "Scroll"], ["Command palette", "Ctrl K"], ["Finish pen path", "Enter or double-click"], ["Edit points", "Double-click a path"]];
+const KEYS = [["Select / Hand", "V / H"], ["Pen / Pencil", "P / B"], ["Line / Rectangle / Ellipse", "L / R / O"], ["Text", "T"], ["Part eraser / Brush eraser", "E / X"], ["Tone remover (dark or light)", "C"], ["Restore erased parts", "U"], ["Brush size", "[ and ]"], ["Rotate", "Drag the round handle (Shift = 15°)"], ["Undo / Redo", "Ctrl Z / Ctrl Shift Z"], ["Duplicate", "Ctrl D"], ["Select all", "Ctrl A"], ["Delete", "Del"], ["Nudge", "Arrows (Shift = 10×)"], ["Pan", "Space + drag"], ["Zoom", "Scroll"], ["Command palette", "Ctrl K"], ["Finish pen path", "Enter or double-click"], ["Edit points", "Double-click a path"]];
 $("keys").replaceChildren(...KEYS.flatMap(([a, b]) => [mk("dt", { textContent: a }), mk("dd", { innerHTML: `<kbd>${b}</kbd>` })]));
 $("help").onclick = () => ($("helpModal").hidden = false);
 $("helpClose").onclick = () => ($("helpModal").hidden = true);

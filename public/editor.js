@@ -140,7 +140,7 @@ export class Editor {
     const [x, y, w, h] = this.box.map(n2);
     // Hidden layers are not exported; editor-only flags are stripped.
     const copy = this.doc.cloneNode(true);
-    copy.querySelectorAll("[data-hidden]").forEach((e) => e.remove());
+    copy.querySelectorAll("[data-hidden],[data-erased]").forEach((e) => e.remove());
     copy.querySelectorAll("[data-locked]").forEach((e) => e.removeAttribute("data-locked"));
     for (const m of copy.querySelectorAll('mask[id^="lc-m-"]'))
       if (!copy.querySelector(`[mask="url(#${m.id})"]`)) m.remove();
@@ -244,11 +244,13 @@ export class Editor {
     if (this.pen) this.penDone(false);
     this.nodes = null; this.tool = tool;
     this.view.dataset.tool = tool;
+    this.view.classList.toggle("restoring", tool === "restore");
     if (tool !== "select") this.setSel([]);
     this.drawUI(); this.hooks.tool?.(tool);
   }
   drawUI() {
     this.ui.replaceChildren();
+    if (this.tool === "restore") return this.drawRestore();
     const s = 1 / this.k;
     if (this.nodes) {
       const { el, segs } = this.nodes;
@@ -299,7 +301,7 @@ export class Editor {
   remove() {
     if (this.nodes) return this.removeNode();
     if (!this.sel.length) return;
-    this.sel.forEach((el) => el.remove());
+    this.sel.forEach((el) => this.softRemove(el));
     this.setSel([]); this.commit();
   }
   duplicate() {
@@ -369,7 +371,7 @@ export class Editor {
     if (!big.length) return 0;
     const color = this.colorOf(big[0]);
     const hit = big.filter((el) => this.near(this.colorOf(el), color));
-    hit.forEach((el) => el.remove());
+    hit.forEach((el) => this.softRemove(el));
     this.setSel([]); this.commit();
     return hit.length;
   }
@@ -380,7 +382,7 @@ export class Editor {
     if (!v && !el.getAttribute("stroke")) v = getComputedStyle(el).fill;
     return hex(v) ?? hex(el.style.stroke || el.getAttribute("stroke"));
   }
-  shapes() { return [...this.doc.querySelectorAll(SHAPES)].filter((el) => !el.closest("defs,mask,clipPath")); }
+  shapes() { return [...this.doc.querySelectorAll(SHAPES)].filter((el) => !el.closest("defs,mask,clipPath") && !el.hasAttribute("data-erased")); }
   near(a, b) { return a && Math.hypot(...rgb(a).map((v, i) => v - rgb(b)[i])) <= this.tol; }
   colors() {
     const m = new Map();
@@ -389,7 +391,7 @@ export class Editor {
   }
   eraseColor(color) {
     const hit = this.shapes().filter((el) => this.near(this.colorOf(el), color));
-    hit.forEach((el) => el.remove());
+    hit.forEach((el) => this.softRemove(el));
     this.setSel([]); this.commit();
     return hit.length;
   }
@@ -409,7 +411,7 @@ export class Editor {
       const r = leaf.getBoundingClientRect(), p = this.paper.getBoundingClientRect();
       if (r.width * r.height > 0.6 * p.width * p.height) return;
     }
-    leaf.remove(); d.n++;
+    this.softRemove(leaf); d.n++;
   }
   eraserRing(e) {
     this.ui.replaceChildren();
@@ -479,6 +481,80 @@ export class Editor {
     for (const en of d.masks.values()) if (!touched.has(en)) en.live = false;
   }
 
+  // ---- restore: bring back erased shapes and brush-erased pieces ----
+  softRemove(el) { el.setAttribute("data-erased", ""); }
+  erasedCount() { return this.doc.querySelectorAll("[data-erased]").length + this.doc.querySelectorAll('mask[id^="lc-m-"] path').length; }
+  ghostAt(x, y) { return document.elementsFromPoint(x, y).map((e) => this.leaf(e)).find((l) => l && l.hasAttribute("data-erased")) || null; }
+  nearStroke(path, q) {
+    const half = (parseFloat(path.getAttribute("stroke-width")) || 0) / 2 + 0.5 / this.k;
+    const pts = [...(path.getAttribute("d") || "").matchAll(/([ML])\s*(-?\d*\.?\d+)\s+(-?\d*\.?\d+)/g)];
+    let prev = null;
+    for (const [, c, x, y] of pts) {
+      const cur = { x: +x, y: +y };
+      const a = c === "L" && prev ? prev : cur, dx = cur.x - a.x, dy = cur.y - a.y, len2 = dx * dx + dy * dy;
+      const t = len2 ? Math.max(0, Math.min(1, ((q.x - a.x) * dx + (q.y - a.y) * dy) / len2)) : 0;
+      if (Math.hypot(q.x - (a.x + t * dx), q.y - (a.y + t * dy)) <= half) return true;
+      prev = cur;
+    }
+    return false;
+  }
+  restoreStrokes(p) {
+    let n = 0;
+    const dinv = screen(this.doc).inverse();
+    for (const el of this.shapes()) {
+      const id = /url\(#(lc-m-\d+)\)/.exec(el.getAttribute("mask") || "")?.[1];
+      const mask = id && this.doc.querySelector(`mask[id="${id}"]`);
+      if (!mask) continue;
+      const q = new DOMPoint(p.x, p.y).matrixTransform(dinv.multiply(screen(el)).inverse());
+      for (const path of [...mask.querySelectorAll("path")]) if (this.nearStroke(path, q)) { path.remove(); n++; }
+      if (!mask.querySelector("path")) { el.removeAttribute("mask"); mask.remove(); }
+    }
+    return n;
+  }
+  restoreAt(x, y, d) {
+    const ghost = this.ghostAt(x, y);
+    if (ghost) { ghost.removeAttribute("data-erased"); d.n++; return; }
+    d.n += this.restoreStrokes(this.pt({ clientX: x, clientY: y }));
+  }
+  restoreHover(e) {
+    this.ui.querySelector(".hover")?.remove();
+    const g = this.ghostAt(e.clientX, e.clientY);
+    if (!g) return;
+    const b = this.rectOf(g, screen(this.doc).inverse());
+    make("rect", { class: "hit ok hover", x: b.x, y: b.y, width: b.w, height: b.h }, this.ui);
+  }
+  drawRestore() {
+    this.ui.replaceChildren();
+    const dinv = screen(this.doc).inverse(), layer = make("g", { class: "ghosts" }, this.ui);
+    let n = 0;
+    for (const el of this.doc.querySelectorAll("[data-erased]")) {
+      if (!el.matches(SHAPES) || el.closest("defs,mask,clipPath")) continue;
+      if (++n > 600) break;
+      const wrap = make("g", { transform: matrixStr(dinv.multiply(screen(el.parentNode))), opacity: 0.4 }, layer);
+      const copy = el.cloneNode(true);
+      copy.removeAttribute("data-erased");
+      wrap.append(copy);
+    }
+    for (const el of this.shapes()) {
+      const id = /url\(#(lc-m-\d+)\)/.exec(el.getAttribute("mask") || "")?.[1];
+      const mask = id && this.doc.querySelector(`mask[id="${id}"]`);
+      if (!mask) continue;
+      const M = matrixStr(dinv.multiply(screen(el)));
+      for (const path of mask.querySelectorAll("path")) make("path", { class: "ghoststroke", d: path.getAttribute("d"), "stroke-width": path.getAttribute("stroke-width"), transform: M }, layer);
+    }
+    this.hooks.restoreInfo?.(this.erasedCount());
+  }
+  restoreAll() {
+    this.doc.querySelectorAll("[data-erased]").forEach((e) => e.removeAttribute("data-erased"));
+    this.doc.querySelectorAll("[mask]").forEach((e) => { if (/lc-m-/.test(e.getAttribute("mask"))) e.removeAttribute("mask"); });
+    this.doc.querySelectorAll("defs[data-erase]").forEach((d) => d.remove());
+    this.setSel([]); this.drawUI(); this.commit();
+  }
+  discardErased() {
+    this.doc.querySelectorAll("[data-erased]").forEach((e) => e.remove());
+    this.drawUI(); this.commit();
+  }
+
   // ---- tone remover: delete only dark or only light colors in a chosen area ----
   tonePrep() {
     if (this._tp) return this._tp;
@@ -522,7 +598,7 @@ export class Editor {
       else { const r = this.toneRegion(e); region = r.region; none = !!r.none; }
     }
     const hits = none ? [] : this.toneMatches(region).map((x) => x.el);
-    hits.forEach((el) => el.remove());
+    hits.forEach((el) => this.softRemove(el));
     this.setSel([]);
     if (hits.length) this.commit();
     this.ui.replaceChildren();
@@ -672,6 +748,12 @@ export class Editor {
         this.drag = this.startBrush(p);
         this.brushAt(p, this.drag);
         break;
+      case "restore":
+        this.setSel([]);
+        this.drag = { type: "restore", n: 0 };
+        this.restoreAt(e.clientX, e.clientY, this.drag);
+        this.drawRestore();
+        break;
       case "tone":
         this.setSel([]);
         this.drag = { type: "tone", p, cx: e.clientX, cy: e.clientY };
@@ -685,7 +767,7 @@ export class Editor {
   }
   move(e) {
     const d = this.drag;
-    if (!d) { if (this.pen) this.penDraw(this.pt(e)); else if (this.tool === "eraser" || this.tool === "brush") this.eraserRing(e); else if (this.tool === "tone") this.tonePreview(e); return; }
+    if (!d) { if (this.pen) this.penDraw(this.pt(e)); else if (this.tool === "eraser" || this.tool === "brush") this.eraserRing(e); else if (this.tool === "tone") this.tonePreview(e); else if (this.tool === "restore") this.restoreHover(e); return; }
     const p = this.pt(e);
     if (d.type === "pan") { this.tx = d.tx + e.clientX - d.x; this.ty = d.ty + e.clientY - d.y; this.applyView(); }
     else if (d.type === "move") {
@@ -694,6 +776,11 @@ export class Editor {
       const T = new DOMMatrix().translate(p.x - d.p.x, p.y - d.p.y);
       this.sel.forEach((el, i) => this.apply(el, T, d.base[i]));
       this.drawUI();
+    } else if (d.type === "restore") {
+      const last = d.last || { x: e.clientX, y: e.clientY }, dist = Math.hypot(e.clientX - last.x, e.clientY - last.y), n = Math.max(1, Math.ceil(dist / 4));
+      for (let i = 1; i <= n; i++) this.restoreAt(last.x + (e.clientX - last.x) * i / n, last.y + (e.clientY - last.y) * i / n, d);
+      d.last = { x: e.clientX, y: e.clientY };
+      this.drawRestore(); this.restoreHover(e);
     } else if (d.type === "tone") {
       if (Math.hypot(e.clientX - d.cx, e.clientY - d.cy) > 5 && this.tone.scope === "area") this.showTone(this.areaOf(d.p, p));
       else this.tonePreview(e);
@@ -761,6 +848,10 @@ export class Editor {
     if (d.type === "move" && d.moved) { this.settle(this.sel); this.commit(); }
     else if (d.type === "resize" || d.type === "rotate") { this.settle(this.sel); this.commit(); }
     else if (d.type === "tone") this.applyTone(d, e);
+    else if (d.type === "restore") {
+      if (d.n) { this.commit(); this.hooks.status?.(`Restored ${d.n} part${d.n > 1 ? "s" : ""}. Ctrl+Z removes them again.`); }
+      this.drawRestore();
+    }
     else if (d.type === "brush") {
       if (d.masks.size) { this.commit(); this.hooks.status?.("Erased with the brush. Ctrl+Z undoes the whole stroke."); }
       this.drawUI();
@@ -813,7 +904,7 @@ export class Editor {
       clearTimeout(this.nudge); this.nudge = setTimeout(() => this.commit(), 400);
       return;
     }
-    const tools = { v: "select", h: "hand", p: "pen", b: "pencil", r: "rect", o: "ellipse", l: "line", t: "text", e: "eraser", x: "brush", c: "tone" };
+    const tools = { v: "select", h: "hand", p: "pen", b: "pencil", r: "rect", o: "ellipse", l: "line", t: "text", e: "eraser", x: "brush", c: "tone", u: "restore" };
     if (!mod && tools[k]) this.setTool(tools[k]);
   }
 }

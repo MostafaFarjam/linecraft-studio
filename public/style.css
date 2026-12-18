@@ -23,6 +23,13 @@ body{background:var(--bg);color:var(--ink);font:13px/1.4 Inter,system-ui,sans-se
 .node.on{fill:var(--accent)}
 .marq{fill:#2557d61f;stroke:var(--accent)}
 .rotline{stroke:var(--accent)}
+.doc [data-erased]{display:none}
+.view.restoring .doc [data-erased]{display:inline;opacity:0;pointer-events:all}
+.view[data-tool=restore]{cursor:pointer}
+.ghoststroke{fill:none;stroke:var(--accent);stroke-opacity:.3;stroke-linecap:round;stroke-linejoin:round}
+.hit.ok{fill:#16a34a55}
+#restoreOpts{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:12px;width:auto;max-width:94vw;padding:8px 14px}
+#restoreOpts output{font-weight:600}
 .hit{fill:#e5303066;stroke:none}
 .ring{fill:#2557d61a;stroke:var(--accent)}
 .glass{background:var(--glass);border:1px solid var(--gb);backdrop-filter:blur(24px) saturate(185%);-webkit-backdrop-filter:blur(24px) saturate(185%);box-shadow:var(--sh)}
